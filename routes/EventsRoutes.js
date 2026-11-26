@@ -38,6 +38,14 @@ route.patch(
   validate(eventIdParamsSchema),
   EventsController.RsvpEvent,
 );
+// Additive alias: the design-system RSVP button posts; the original PATCH
+// endpoint stays registered so existing clients keep working.
+route.post(
+  "/events/:eventId/rsvp",
+  authMiddleware.verifyToken,
+  validate(eventIdParamsSchema),
+  EventsController.RsvpEvent,
+);
 route.patch(
   "/events/:eventId",
   authMiddleware.verifyToken,

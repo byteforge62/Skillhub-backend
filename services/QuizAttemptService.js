@@ -3,6 +3,8 @@ const QuizModel = require("../models/QuizModel");
 const QuestionModel = require("../models/QuestionModel");
 const AppError = require("../utils/AppError");
 
+// Grading happens here, never in the browser. The request carries option ids
+// only; points and correctness are read from the stored question documents.
 const submitQuizAttempt = async (quizId, userId, answers) => {
   // quiz must exist and be published
   const quiz = await QuizModel.findOne({
@@ -23,6 +25,8 @@ const submitQuizAttempt = async (quizId, userId, answers) => {
     throw new AppError("Quiz has no questions", 400);
   }
 
+  // Requiring a complete submission keeps partial answers from scoring as a
+  // pass and makes the resulting attempt comparable across retries.
   if (answers.length !== questions.length) {
     throw new AppError(
       `All ${questions.length} questions must be answered`,
@@ -94,6 +98,8 @@ const submitQuizAttempt = async (quizId, userId, answers) => {
   const percentage =
     totalPoints > 0 ? Number(((score / totalPoints) * 100).toFixed(2)) : 0;
 
+  // Percentage is rounded to two decimals so a 66.666… display matches the
+  // stored value a certificate or report might later read.
   const passed = percentage >= quiz.passingScore;
 
   // save the attempt

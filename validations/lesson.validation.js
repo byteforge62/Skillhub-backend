@@ -38,6 +38,10 @@ const videoBlockSchema = z.object({
   data: z.object({
     url: httpUrlSchema,
     provider: z.string().trim().min(1).max(50).optional(),
+    // Optional metadata supplied by the author. Never generated here: an empty
+    // value means "unknown", not a placeholder.
+    title: z.string().trim().max(200).optional().default(""),
+    thumbnail: z.string().trim().max(1000).optional().default(""),
   }),
 });
 
@@ -45,7 +49,16 @@ const calloutBlockSchema = z.object({
   type: z.literal("callout"),
   order: z.number().int().min(1),
   data: z.object({
-    variant: z.enum(["info", "tip", "warning", "important"]),
+    variant: z.enum([
+      "info",
+      "tip",
+      "warning",
+      "important",
+      "note",
+      "key",
+      "example",
+      "summary",
+    ]),
     title: z.string().trim().max(150).optional().default(""),
     content: z.string().trim().min(1).max(5000),
   }),

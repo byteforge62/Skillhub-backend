@@ -1,6 +1,9 @@
 const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
 
+// Access tokens carry the role so guards don't need a database round-trip on
+// every request. tokenVersion is the escape hatch: bump it on the user and all
+// tokens issued before that moment stop being honoured.
 const generateAccessToken = (user) => {
     return jwt.sign(
       {
@@ -38,6 +41,8 @@ const verifyRefreshToken = (token) => {
     return jwt.verify(token, process.env.REFRESH_TOKEN_SECRET);
 }
 
+// Refresh tokens are stored as hashes. A database dump then contains session
+// metadata but nothing an attacker can replay against /refresh-token.
 const hashRefreshToken = (token) => {
      return crypto.createHash("sha256").update(token).digest("hex");
 }

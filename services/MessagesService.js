@@ -1,5 +1,6 @@
 const MessagesModel = require("../models/MessagesModel");
 const UserModel = require("../models/UserModel");
+const UserSettingsModel = require("../models/UserSettingsModel");
 const { getIO } = require("../socket");
 const AppError = require("../utils/AppError");
 
@@ -21,6 +22,15 @@ const sendMessage = async (senderId, { receiverId, text, replyTo }) => {
   const receiver = await UserModel.findById(receiverId).select("_id");
   if (!receiver) {
     throw new AppError("Recipient not found", 404);
+  }
+
+  // Respect the recipient's privacy preference at the API boundary, not only
+  // in the UI. No settings document means the default (allowed).
+  const receiverSettings = await UserSettingsModel.findOne({ userId: receiverId })
+    .select("allowCommunityMessages")
+    .lean();
+  if (receiverSettings && receiverSettings.allowCommunityMessages === false) {
+    throw new AppError("This learner is not accepting messages", 403);
   }
 
   if (replyTo) {

@@ -2,6 +2,17 @@ const eventEmitter = require("./EventEmitter")
 const ActivityLog = require("../models/ActivityLogModel")
 const Notification = require("../models/NotificationModel")
 const Course = require("../models/CoursesModel")
+const UserSettings = require("../models/UserSettingsModel")
+
+/**
+ * In-app notifications follow the recipient's preferences. A missing settings
+ * document means "defaults", which share these notifications.
+ */
+const allowsNotification = async (userId, field) => {
+  if (!field) return true
+  const settings = await UserSettings.findOne({ userId }).select(field).lean()
+  return !settings || settings[field] !== false
+}
  eventEmitter.on("ENROLLMENT_CREATED",async(payload)=>{
     const {userId,courseId} = payload
      try{
@@ -50,6 +61,7 @@ const Course = require("../models/CoursesModel")
  eventEmitter.on("post-Liked", async ({ post, likedBy }) => {
   try {
     if (post.userId.toString() !== likedBy.toString()) {
+      if (!(await allowsNotification(post.userId, "communityReplies"))) return
       await Notification.create({
         userId: post.userId,
         type: "like",
@@ -64,6 +76,7 @@ const Course = require("../models/CoursesModel")
 eventEmitter.on("post-Commented", async ({ post, comment, commentedBy }) => {
   try {
     if (post.userId.toString() !== commentedBy.toString()) {
+      if (!(await allowsNotification(post.userId, "communityReplies"))) return
       await Notification.create({
         userId: post.userId,
         type: "comment",

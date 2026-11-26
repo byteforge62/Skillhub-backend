@@ -5,6 +5,8 @@ const User = require("./models/UserModel");
 const { verifyAccessToken } = require("./utils/jwt");
 
 let io = null;
+// User id -> socket id. Direct messages are addressed to the user, never to a
+// socket, so a reconnect with a new socket id keeps working.
 const connectedUsers = new Map(); // userId -> socketId
 
 const initializeSocket = (httpServer) => {
@@ -57,7 +59,8 @@ const initializeSocket = (httpServer) => {
   io.on("connection", (socket) => {
     console.log(`✅ User connected: ${socket.userId} (Socket: ${socket.id})`);
     
-    // Register user as online
+    // Trust the token, not the handshake payload: the room name comes from the
+    // verified user id so a client cannot listen on someone else's messages.
     connectedUsers.set(socket.userId.toString(), socket.id);
     
     // Join personal room for direct messages
@@ -113,7 +116,9 @@ const initializeSocket = (httpServer) => {
           }
         }
 
-        // Save message to database
+        // Persist first, broadcast second. If the insert fails the sender gets
+        // an error event and can retry, instead of everyone seeing a message
+        // that was never stored.
         const message = await MessagesModel.create({
           senderId,
           receiverId,

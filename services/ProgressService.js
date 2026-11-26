@@ -51,6 +51,9 @@ const saveProgress = async (userIdValue, progressData) => {
     0,
   );
 
+  // User.points is a denormalised sum of this user's progress rows. Badges and
+  // profile headers read the user document, so it has to be recalculated on
+  // every write instead of being incremented per answer.
   await UserModel.findByIdAndUpdate(userId, {
     points: totalPoints,
   });

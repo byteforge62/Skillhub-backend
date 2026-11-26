@@ -19,6 +19,43 @@ const thumbnailExtensions = {
   "image/avif": ".avif",
 };
 
+/** "200" -> "3h 20m" for the design-system cards. */
+const formatDuration = (minutes) => {
+  const value = Number(minutes) || 0;
+
+  if (value <= 0) return null;
+  if (value < 60) return `${value}m`;
+
+  const hours = Math.floor(value / 60);
+  const rest = value % 60;
+
+  return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
+};
+
+const slugify = (value = "") =>
+  String(value)
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+
+/** Stable, non-colliding slug for authored courses. */
+const buildSlug = async (title, courseId = null) => {
+  const base = slugify(title) || "course";
+  let candidate = base;
+  let counter = 2;
+
+  while (
+    await CourseModel.exists({ slug: candidate, _id: { $ne: courseId } })
+  ) {
+    candidate = `${base}-${counter}`;
+    counter += 1;
+  }
+
+  return candidate;
+};
+
 /**
  * Stores the thumbnail on local disk under /uploads. Used when S3 is not
  * configured (or the upload fails) so course creation works out of the box.
@@ -48,6 +85,7 @@ const createCourse = async (userId, courseData) => {
     ...courseData,
     createdBy: userId,
     status: "draft",
+    slug: courseData.slug || (await buildSlug(courseData.title)),
   });
 
   return course;
@@ -122,9 +160,8 @@ const withCourseStats = async (courses) => {
   const lessons = sectionIds.length
     ? await LessonModel.find({
         section: { $in: sectionIds },
-        status: "published",
       })
-        .select("_id section")
+        .select("_id section status")
         .lean()
     : [];
 
@@ -139,10 +176,19 @@ const withCourseStats = async (courses) => {
   });
 
   const lessonCountByCourse = new Map();
+  const totalLessonCountByCourse = new Map();
   lessons.forEach((lesson) => {
     const key = sectionCourse.get(String(lesson.section));
     if (!key) return;
-    lessonCountByCourse.set(key, (lessonCountByCourse.get(key) || 0) + 1);
+
+    totalLessonCountByCourse.set(
+      key,
+      (totalLessonCountByCourse.get(key) || 0) + 1,
+    );
+
+    if (lesson.status === "published") {
+      lessonCountByCourse.set(key, (lessonCountByCourse.get(key) || 0) + 1);
+    }
   });
 
   const enrollmentCounts = await EnrollmentModel.aggregate([
@@ -153,12 +199,28 @@ const withCourseStats = async (courses) => {
     enrollmentCounts.map((row) => [String(row._id), row.count]),
   );
 
-  return list.map((course) => ({
-    ...course,
-    sectionCount: sectionCountByCourse.get(String(course._id)) || 0,
-    lessonCount: lessonCountByCourse.get(String(course._id)) || 0,
-    enrollmentCount: learnerCountByCourse.get(String(course._id)) || 0,
-  }));
+  return list.map((course) => {
+    const created = course.createdAt ? new Date(course.createdAt) : null;
+    const isRecent =
+      created && Date.now() - created.getTime() < 30 * 24 * 60 * 60 * 1000;
+    const rating = Number(course.rating);
+
+    return {
+      ...course,
+      // Design-system fields with safe fallbacks for legacy rows.
+      slug: course.slug || slugify(course.title || ""),
+      thumbnail: course.thumbnail || course.imageUrl || null,
+      // No invented score: a course without reviews reports `null` so the UI
+      // can omit the rating entirely instead of showing a fabricated number.
+      rating: Number.isFinite(rating) && rating > 0 ? rating : null,
+      isNew: Boolean(course.isNewCourse) || Boolean(isRecent),
+      durationLabel: formatDuration(course.duration),
+      sectionCount: sectionCountByCourse.get(String(course._id)) || 0,
+      lessonCount: lessonCountByCourse.get(String(course._id)) || 0,
+      totalLessonCount: totalLessonCountByCourse.get(String(course._id)) || 0,
+      enrollmentCount: learnerCountByCourse.get(String(course._id)) || 0,
+    };
+  });
 };
 
 const courseListQuery = (filter, sortOption, skip, limit) =>

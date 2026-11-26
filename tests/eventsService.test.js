@@ -8,6 +8,13 @@ jest.mock("../models/EventsModel", () => ({
   findById: jest.fn(),
 }));
 
+// Host enrichment is a secondary lookup; keep these service tests offline.
+jest.mock("../models/UserModel", () => ({
+  find: jest.fn(() => ({
+    select: () => ({ lean: async () => [] }),
+  })),
+}));
+
 const createEvent = (overrides = {}) => ({
   _id: "event-1",
   title: "Test event",
@@ -15,7 +22,7 @@ const createEvent = (overrides = {}) => ({
   date: new Date("2030-01-01T10:00:00.000Z"),
   location: "Online",
   banner: "https://example.com/banner.png",
-  hostId: "host-1",
+  hostId: "64b000000000000000000001",
   status: "draft",
   save: jest.fn(async function save() {
     return this;
@@ -35,6 +42,9 @@ const makeQuery = (result) => {
 describe("EventsService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // Implementation queues survive clearAllMocks, so reset the lookup mock
+    // between cases to keep each test independent.
+    EventsModel.findById.mockReset();
   });
 
   it("creates drafts owned by the authenticated host without accepting caller ownership", async () => {
@@ -51,7 +61,7 @@ describe("EventsService", () => {
         hostId: "attacker-id",
         status: "published",
       },
-      "host-1",
+      "64b000000000000000000001",
     );
 
     expect(EventsModel.create).toHaveBeenCalledWith({
@@ -60,7 +70,9 @@ describe("EventsService", () => {
       date: event.date,
       location: event.location,
       banner: event.banner,
-      hostId: "host-1",
+      duration: 60,
+      capacity: null,
+      hostId: "64b000000000000000000001",
       status: "draft",
     });
   });
@@ -89,9 +101,19 @@ describe("EventsService", () => {
     expect(filter.$and[2].$or[0].title).toEqual(/React\.\*/i);
     expect(query.skip).toHaveBeenCalledWith(5);
     expect(query.limit).toHaveBeenCalledWith(5);
-    expect(result).toEqual({
-      items: events,
-      meta: { page: 2, limit: 5, total: 1, pages: 1 },
+    expect(result.meta).toEqual({ page: 2, limit: 5, total: 1, pages: 1 });
+    expect(result.items).toHaveLength(1);
+    // Items are shaped for the UI: defaults and derived fields are added, but
+    // the stored event data is preserved.
+    expect(result.items[0]).toMatchObject({
+      _id: "event-1",
+      title: "Test event",
+      status: "published",
+      duration: 60,
+      attendeeCount: 0,
+      seatsLeft: null,
+      isRegistered: false,
+      host: null,
     });
   });
 
@@ -104,7 +126,7 @@ describe("EventsService", () => {
       statusCode: 404,
     });
     expect(EventsModel.findById.mock.results[0].value.select).toHaveBeenCalledWith(
-      "title description date location banner status createdAt updatedAt",
+      "title description date duration capacity location banner status hostId registeredUsers createdAt updatedAt",
     );
     await expect(EventsService.getEvent("event-1")).rejects.toMatchObject({
       statusCode: 404,
@@ -118,7 +140,7 @@ describe("EventsService", () => {
     await EventsService.updateEvent(
       "event-1",
       { title: "Updated event", status: "published" },
-      "host-1",
+      "64b000000000000000000001",
       "user",
     );
 
@@ -158,7 +180,7 @@ describe("EventsService", () => {
       EventsService.updateEvent(
         "missing",
         { title: "Updated" },
-        "host-1",
+        "64b000000000000000000001",
         "user",
       ),
     ).rejects.toMatchObject({ statusCode: 404 });
@@ -171,17 +193,25 @@ describe("EventsService", () => {
       .mockResolvedValueOnce(event)
       .mockResolvedValueOnce(event);
 
-    await EventsService.cancelEvent("event-1", "host-1", "user");
+    await EventsService.cancelEvent(
+      "event-1",
+      "64b000000000000000000001",
+      "user",
+    );
     expect(event.status).toBe("cancelled");
     expect(event.save).toHaveBeenCalledTimes(1);
 
-    await EventsService.cancelEvent("event-1", "host-1", "user");
+    await EventsService.cancelEvent(
+      "event-1",
+      "64b000000000000000000001",
+      "user",
+    );
     expect(event.save).toHaveBeenCalledTimes(1);
     await expect(
       EventsService.updateEvent(
         "event-1",
         { title: "Too late" },
-        "host-1",
+        "64b000000000000000000001",
         "user",
       ),
     ).rejects.toMatchObject({ statusCode: 400 });

@@ -59,24 +59,47 @@ const createLesson = async (sectionId, userId, lessonData) => {
 
   await verifyResourceReferences(lessonData.blocks);
 
-  const existingLesson = await LessonModel.findOne({section: sectionId,order: lessonData.order,});
+  // A deleted lesson leaves a gap, so a count-based order can collide. Use the
+  // requested position when free, otherwise append after the last lesson.
+  let order = lessonData.order;
+  const existingLesson = await LessonModel.findOne({ section: sectionId, order });
+
   if (existingLesson) {
-    throw new AppError(
-      "A lesson with this order already exists in this section",
-      409,
-    );
+    const lastLesson = await LessonModel.findOne({ section: sectionId })
+      .sort({ order: -1 })
+      .select("order");
+
+    order = (lastLesson?.order || 0) + 1;
   }
 
   return await LessonModel.create({
     ...lessonData,
+    order,
     section: sectionId,
   });
 };
 
-const getSectionLessons = async (sectionId) => {
+const getSectionLessons = async (
+  sectionId,
+  { includeDrafts = false, userId } = {},
+) => {
   const section = await CourseSectionModel.findById(sectionId).select("_id");
   if (!section) {
     throw new AppError("Course section not found", 404);
+  }
+
+  if (includeDrafts) {
+    if (!userId) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    // The creator studio needs drafts too; only the course owner may ask.
+    await verifySectionOwnership(sectionId, userId);
+
+    return await LessonModel.find({ section: sectionId }).sort({
+      order: 1,
+      createdAt: 1,
+    });
   }
 
   return await LessonModel.find({
@@ -149,6 +172,55 @@ const publishLesson = async (lessonId, userId) => {
   return lesson;
 };
 
+const REORDER_OFFSET = 100000;
+
+/**
+ * Persist a new lesson order inside one section. `ids` must name every lesson
+ * in the section exactly once. Mirrors the section reorder strategy so the
+ * unique (section, order) index is never violated mid-write.
+ */
+const reorderLessons = async (sectionId, userId, ids) => {
+  await verifySectionOwnership(sectionId, userId);
+
+  const lessons = await LessonModel.find({ section: sectionId }).select("_id");
+
+  const existingIds = new Set(lessons.map((lesson) => lesson._id.toString()));
+  const uniqueIds = new Set(ids.map((id) => id.toString()));
+
+  if (
+    uniqueIds.size !== ids.length ||
+    ids.length !== lessons.length ||
+    ids.some((id) => !existingIds.has(id.toString()))
+  ) {
+    throw new AppError(
+      "The reorder list must contain every lesson in this section exactly once",
+      400,
+    );
+  }
+
+  await LessonModel.bulkWrite(
+    ids.map((id, index) => ({
+      updateOne: {
+        filter: { _id: id },
+        update: { $set: { order: REORDER_OFFSET + index + 1 } },
+      },
+    })),
+    { ordered: true },
+  );
+
+  await LessonModel.bulkWrite(
+    ids.map((id, index) => ({
+      updateOne: {
+        filter: { _id: id },
+        update: { $set: { order: index + 1 } },
+      },
+    })),
+    { ordered: true },
+  );
+
+  return await LessonModel.find({ section: sectionId }).sort({ order: 1 });
+};
+
 const deleteLesson = async (lessonId, userId) => {
   const lesson = await LessonModel.findById(lessonId);
   if (!lesson) {
@@ -166,5 +238,6 @@ module.exports = {
   getLessonById,
   updateLesson,
   publishLesson,
+  reorderLessons,
   deleteLesson,
 };

@@ -3,6 +3,8 @@ require("./events/listners");
 
 const express = require("express");
 const cors = require("cors");
+const helmet = require("helmet");
+const cookieParser = require("cookie-parser");
 const path = require("path");
 
 const userRoutes = require("./routes/UserRoutes");
@@ -30,10 +32,24 @@ const communityRoutes = require("./routes/CommunityRoutes");
 const activityRoutes = require("./routes/ActivityRoutes");
 const adminOverviewRoutes = require("./routes/AdminDashboardOverviewRoutes");
 const userSettingsRoutes = require("./routes/UserSettingsRoutes")
+const platformRoutes = require("./routes/PlatformRoutes")
 const app = express();
 
+app.use(
+  helmet({
+    // Uploaded covers and avatars are served from this API and rendered by the
+    // SPA on a different origin, so the default same-origin policy is too strict.
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+    contentSecurityPolicy: false,
+  }),
+);
 app.use(express.json());
+// Required by POST /refresh-token and POST /logout, which read the httpOnly
+// refresh cookie. Without this the cookie is never parsed.
+app.use(cookieParser());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
+// Credentials are required for the refresh cookie, and that rules out a wildcard
+// origin: the browser needs the exact origin echoed back.
 app.use(cors({
   origin: (origin, callback) => {
     const allowedOrigins = [
@@ -81,4 +97,5 @@ app.use("/communities", communityRoutes);
 app.use("/activities", activityRoutes);
 app.use(adminOverviewRoutes);
 app.use(userSettingsRoutes)
+app.use(platformRoutes)
 module.exports = app;

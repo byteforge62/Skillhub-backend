@@ -114,6 +114,61 @@ const CourseSchema = new Schema(
       maxlength: [40, "Cohort label cannot exceed 40 characters"],
       default: null,
     },
+
+    /**
+     * URL-friendly identifier. Optional so legacy rows keep working; the
+     * service derives it from the title on create and backfills on read.
+     */
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: null,
+      index: true,
+    },
+
+    /** Average learner rating shown on catalogue cards. */
+    rating: {
+      type: Number,
+      min: [0, "Rating cannot be negative"],
+      max: [5, "Rating cannot exceed 5"],
+      default: 0,
+    },
+
+    /**
+     * Editorial flag for the "New" badge, independent of createdAt.
+     * Named `isNewCourse` because `isNew` is a reserved Mongoose document
+     * property; the API still exposes it as `isNew`.
+     */
+    isNewCourse: {
+      type: Boolean,
+      default: false,
+    },
+
+    /** Cover alias used by the design-system cards. */
+    thumbnail: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+
+    /**
+     * Lightweight curriculum preview for the dashboard widgets. Full lesson
+     * content still lives in CourseSection + Lesson documents.
+     */
+    modules: {
+      type: [
+        new Schema(
+          {
+            title: { type: String, trim: true, required: true },
+            duration: { type: Number, min: 0, default: 0 },
+            completed: { type: Boolean, default: false },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
   },
   {
     timestamps: true,

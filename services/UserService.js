@@ -23,7 +23,7 @@ const avatarExtensions = {
 const getUserById = async (id) => {
   const user = await UserModel.findById(id)
     .select(
-      "_id fullname email role isEmailVerified avatar bio github linkedin twitter points achievements createdAt updatedAt",
+      "_id fullname email role isEmailVerified avatar bio github linkedin twitter points achievements streakDays activeCourseProgress sprintTasks createdAt updatedAt",
     )
     .populate("achievements");
   if (!user) {

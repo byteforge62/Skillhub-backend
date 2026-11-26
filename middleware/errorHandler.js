@@ -28,6 +28,9 @@ const handleZodError = (err) => ({
   }))
 })
 
+// Mongoose and zod each throw their own shape. Normalising them here keeps raw
+// driver text and stack traces out of API responses, and gives the frontend one
+// predictable { success, message, errors } payload to render.
 const errorHandler = (err, req, res, next) => {
   logger.error(err);
 
@@ -54,6 +57,8 @@ const errorHandler = (err, req, res, next) => {
     message = validation.message;
   }
 
+  // Stacks are useful locally and a liability in production, so only dev
+  // responses include them.
   return ResponseHandler.error(
     res,
     message,

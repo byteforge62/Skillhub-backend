@@ -30,6 +30,8 @@ const enrollInCourse = async (userId, courseId) => {
       throw new AppError("You have already completed this course",409);
     }
 
+    // Re-enrolling reuses the row (the user+course pair is unique) but wipes
+    // completion state, so the learner starts the course cleanly again.
     if (existingEnrollment.status === "dropped" || existingEnrollment.status === "cancelled") {
       existingEnrollment.status = "active";
       existingEnrollment.progress = 0;
@@ -285,6 +287,8 @@ const completeLesson = async (enrollmentId,lessonId,userId) => {
   enrollment.lastAccessedLesson = lessonId;
   enrollment.lastAccessedAt = new Date();
 
+  // Recompute against published lessons only. An author who adds a draft later
+  // should not see learners' percentages drop retroactively.
   const publishedLessons = await LessonModel.find({
     section: { $in: sectionIds },
     status: "published",

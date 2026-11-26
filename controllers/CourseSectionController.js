@@ -18,6 +18,11 @@ const UpdateSection = catchAsync(async (req,res) => {
     return ResponseHandler.success(res,"Course section updated successfully",section);
 })
 
+const ReorderSections = catchAsync(async (req,res) => {
+    const sections = await CourseSectionService.reorderSections(req.params.courseId,req.user.id,req.validated.body.ids);
+    return ResponseHandler.success(res,"Course sections reordered successfully",sections);
+})
+
 const DeleteSection = catchAsync(async (req,res) => {
     await CourseSectionService.deleteSection(req.params.sectionId,req.user.id);
     return ResponseHandler.success(res,"Course section deleted successfully",null);
@@ -27,5 +32,6 @@ module.exports = {
     CreateSection,
     GetCourseSections,
     UpdateSection,
+    ReorderSections,
     DeleteSection
 }

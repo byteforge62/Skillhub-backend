@@ -1,5 +1,7 @@
 const AchievementModel = require("../models/AchievementModel");
 const UserModel = require("../models/UserModel");
+const UserSettingsModel = require("../models/UserSettingsModel");
+const NotificationModel = require("../models/NotificationModel");
 const AppError = require("../utils/AppError");
 
 const createAchievement = async ({ name, icon, pointsRequired }) => {
@@ -34,6 +36,24 @@ const checkAchievement = async (userId) => {
   }
 
   await user.save();
+
+  if (newlyUnlocked.length > 0) {
+    const settings = await UserSettingsModel.findOne({ userId })
+      .select("achievementAlerts")
+      .lean();
+
+    if (!settings || settings.achievementAlerts !== false) {
+      await NotificationModel.insertMany(
+        newlyUnlocked.map((achievement) => ({
+          userId,
+          type: "ACHIEVEMENT",
+          message: `Achievement unlocked: ${achievement.name}`,
+          read: false,
+          data: { achievementId: achievement._id },
+        })),
+      );
+    }
+  }
 
   // Re-fetch with populated achievements
   user = await UserModel.findById(userId).populate("achievements");

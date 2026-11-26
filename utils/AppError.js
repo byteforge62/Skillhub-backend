@@ -1,3 +1,6 @@
+// Errors we raise on purpose (bad input, missing ownership, invalid state).
+// `isOperational` lets the handler log unexpected crashes with a stack trace
+// while showing a clean message for the expected ones.
 class AppError extends Error {
     constructor(message,statusCode){
         super(message);

@@ -35,6 +35,9 @@ const login = async (email, password, req) => {
     throw new AppError("Invalid Email or Password", 400);
   }
   const accessToken = generateAccessToken(foundUser);
+  // A login creates a session row and a refresh token bound to it. The refresh
+  // token is hashed before storage; the plain value only ever lives in the
+  // httpOnly cookie.
   // Generate Session ID
   const sessionId = new mongoose.Types.ObjectId();
 
@@ -280,6 +283,8 @@ const resetPassword = async ({ email, otp, newPassword }) => {
   }
 
   user.password = await hashPassword(newPassword);
+  // Bump the version and drop every session. Either alone would log the user
+  // out everywhere; doing both covers a refresh token that is already in flight.
   user.tokenVersion++;
 
   await user.save();
@@ -318,6 +323,7 @@ const refreshAccessToken = async (refreshToken) => {
   }
 
   // Compare Hash
+  // Rejecting a hash mismatch is what makes a stolen-but-revoked token useless.
   const hashedIncomingToken = hashRefreshToken(refreshToken);
   if (hashedIncomingToken !== session.tokenHash) {
     throw new AppError("Invalid refresh token.", 401);

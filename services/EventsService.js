@@ -8,9 +8,19 @@ const publicEventFields =
 
 const asId = (value) => String(value?._id ?? value ?? "");
 
+const isObjectId = (value) => /^[0-9a-fA-F]{24}$/.test(String(value || ""));
+
 const loadHosts = async (events) => {
+  // Legacy rows can carry a non-ObjectId host reference; skip those instead of
+  // letting one malformed id turn the whole event list into a 500.
   const ids = [
-    ...new Set(events.map((event) => event.hostId).filter(Boolean).map(String)),
+    ...new Set(
+      events
+        .map((event) => event.hostId)
+        .filter(Boolean)
+        .map(String)
+        .filter(isObjectId),
+    ),
   ];
 
   if (ids.length === 0) return new Map();
