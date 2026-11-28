@@ -46,6 +46,7 @@ const toggleLike = catchAsync(async (req, res) => {
   const post = await PostService.toggleLike(
     req.validated.params.id,
     req.user.id,
+    req.user.role,
   );
   return res.json({ success: true, data: post });
 });
@@ -55,6 +56,7 @@ const addComment = catchAsync(async (req, res) => {
     req.validated.params.id,
     req.user.id,
     req.validated.body.content,
+    req.user.role,
   );
   return res.json({ success: true, data: post });
 });
@@ -98,6 +100,7 @@ const AddCommentReply = catchAsync(async (req, res) => {
     req.validated.params.commentId,
     req.user.id,
     req.validated.body.content,
+    req.user.role,
   );
   return res.status(200).json({ success: true, data: post });
 });

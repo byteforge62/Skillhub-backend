@@ -8,11 +8,21 @@ const communityIdParamsSchema = z.object({
   }),
 });
 
+const coverImageSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine(
+    (value) =>
+      value === "" || /^https?:\/\//i.test(value) || /^\/uploads\//i.test(value),
+    { message: "Cover image must be an HTTP(S) URL or an uploaded file path" },
+  );
+
 const createCommunitySchema = z.object({
   body: z.object({
     name: z.string().trim().min(2).max(100),
     description: z.string().trim().min(1).max(5000),
-    coverImage: z.string().trim().max(1000).optional().default(""),
+    coverImage: coverImageSchema.optional().default(""),
   }),
 });
 
@@ -24,7 +34,7 @@ const updateCommunitySchema = z.object({
     .object({
       name: z.string().trim().min(2).max(100).optional(),
       description: z.string().trim().min(1).max(5000).optional(),
-      coverImage: z.string().trim().max(1000).optional(),
+      coverImage: coverImageSchema.optional(),
     })
     .refine((data) => Object.keys(data).length > 0, {
       message: "At least one field is required to update the community",

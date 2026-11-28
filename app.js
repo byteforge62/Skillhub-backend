@@ -33,6 +33,11 @@ const activityRoutes = require("./routes/ActivityRoutes");
 const adminOverviewRoutes = require("./routes/AdminDashboardOverviewRoutes");
 const userSettingsRoutes = require("./routes/UserSettingsRoutes")
 const platformRoutes = require("./routes/PlatformRoutes")
+const linkMetadataRoutes = require("./routes/LinkMetadataRoutes")
+const linkHealthRoutes = require("./routes/LinkHealthRoutes")
+const searchRoutes = require("./routes/SearchRoutes")
+const aiRoutes = require("./routes/AiRoutes")
+const errorHandler = require("./middleware/errorHandler")
 const app = express();
 
 app.use(
@@ -98,4 +103,13 @@ app.use("/activities", activityRoutes);
 app.use(adminOverviewRoutes);
 app.use(userSettingsRoutes)
 app.use(platformRoutes)
+app.use(linkMetadataRoutes)
+app.use(linkHealthRoutes)
+app.use(searchRoutes)
+app.use(aiRoutes)
+
+// Last in the chain: normalises AppError, zod, mongoose and cast failures into
+// the same { success, message, errors } JSON shape the SPA already renders.
+app.use(errorHandler)
+
 module.exports = app;

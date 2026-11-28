@@ -2,9 +2,28 @@ const { Server } = require("socket.io");
 const mongoose = require("mongoose");
 const MessagesModel = require("./models/MessagesModel");
 const User = require("./models/UserModel");
+const Community = require("./models/CommunityModel");
 const { verifyAccessToken } = require("./utils/jwt");
 
 let io = null;
+
+// Community rooms are named by the server from a validated id; a client can
+// never choose an arbitrary room name.
+const communityRoom = (communityId) => `community:${String(communityId)}`;
+
+/**
+ * Emits to everyone watching a community. Safe to call before socket.io is
+ * initialised (tests, scripts) and never lets a failed emit break a write.
+ */
+const emitToCommunity = (communityId, event, payload) => {
+  if (!io || !communityId) return;
+
+  try {
+    io.to(communityRoom(communityId)).emit(event, payload);
+  } catch (error) {
+    console.error("Community emit error:", error.message);
+  }
+};
 // User id -> socket id. Direct messages are addressed to the user, never to a
 // socket, so a reconnect with a new socket id keeps working.
 const connectedUsers = new Map(); // userId -> socketId
@@ -374,6 +393,47 @@ const initializeSocket = (httpServer) => {
     });
 
     // ===============================
+    // COMMUNITY ROOMS
+    // ===============================
+    // Read access is the same as the HTTP feed: any signed-in member may watch
+    // a community. The room name is derived here, never taken from the client.
+    let communityJoins = 0;
+
+    socket.on("join_community", async (data) => {
+      try {
+        const communityId = String(data?.communityId || "");
+
+        if (!mongoose.Types.ObjectId.isValid(communityId)) {
+          return emitValidationError("Invalid community ID");
+        }
+
+        if (communityJoins >= 20) {
+          return emitValidationError("Too many community subscriptions");
+        }
+
+        const community = await Community.findById(communityId).select("_id");
+        if (!community) {
+          return emitValidationError("Community not found");
+        }
+
+        communityJoins += 1;
+        socket.join(communityRoom(communityId));
+        socket.emit("community_joined", { communityId });
+      } catch (error) {
+        console.error("Join community error:", error.message);
+        emitValidationError("Could not join the community room");
+      }
+    });
+
+    socket.on("leave_community", (data) => {
+      const communityId = String(data?.communityId || "");
+
+      if (mongoose.Types.ObjectId.isValid(communityId)) {
+        socket.leave(communityRoom(communityId));
+      }
+    });
+
+    // ===============================
     // DISCONNECT HANDLER
     // ===============================
     
@@ -412,6 +472,8 @@ const isUserOnline = (userId) => {
 module.exports = {
   initializeSocket,
   emitToUser,
+  emitToCommunity,
+  communityRoom,
   getIO,
   getConnectedUsers,
   isUserOnline

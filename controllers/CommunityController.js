@@ -27,6 +27,7 @@ const getCommunities = catchAsync(async (_req, res) => {
 const getCommunity = catchAsync(async (req, res) => {
   const community = await CommunityService.getCommunity(
     req.validated.params.id,
+    req.user ?? null,
   );
   return ResponseHandler.success(
     res,

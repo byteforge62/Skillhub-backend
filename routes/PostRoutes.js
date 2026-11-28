@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const postController = require("../controllers/PostController");
 const authMiddleware = require("../middleware/authMiddleware");
+const rateLimiter = require("../middleware/rateLimiter");
 const validate = require("../middleware/validate");
 const {
   postIdParamsSchema,
@@ -17,6 +18,7 @@ const {
 router.post(
   "/",
   authMiddleware.verifyToken,
+  rateLimiter.contentLimiter,
   validate(createPostSchema),
   postController.createPost,
 );
@@ -47,12 +49,14 @@ router.delete(
 router.post(
   "/:id/like",
   authMiddleware.verifyToken,
+  rateLimiter.contentLimiter,
   validate(postIdParamsSchema),
   postController.toggleLike,
 );
 router.post(
   "/:id/comment",
   authMiddleware.verifyToken,
+  rateLimiter.contentLimiter,
   validate(commentSchema),
   postController.addComment,
 );
@@ -65,6 +69,7 @@ router.delete(
 router.post(
   "/:postId/comment/:commentId/reply",
   authMiddleware.verifyToken,
+  rateLimiter.contentLimiter,
   validate(commentReplySchema),
   postController.AddCommentReply,
 );

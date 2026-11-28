@@ -2,10 +2,18 @@ const { z } = require("zod");
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid ID");
 const contentSchema = z.string().trim().min(1).max(10000);
-const mediaSchema = z
-  .array(z.string().trim().min(1).max(2048))
-  .max(10)
-  .default([]);
+// Only real links or files this API served itself: a stored `javascript:` or
+// `data:` value would become an injection the moment a client renders it.
+const mediaValueSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(2048)
+  .refine(
+    (value) => /^https?:\/\//i.test(value) || /^\/uploads\//i.test(value),
+    { message: "Media must be an HTTP(S) URL or an uploaded file path" },
+  );
+const mediaSchema = z.array(mediaValueSchema).max(10).default([]);
 
 const postIdParamsSchema = z.object({
   params: z.object({ id: objectIdSchema }),

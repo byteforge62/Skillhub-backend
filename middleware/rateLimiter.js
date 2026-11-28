@@ -76,6 +76,45 @@ const resetPasswordLimiter = rateLimit({
         message: "Too many Reset Password attempts.",
     },
 });
+// Link previews make the server fetch a URL somebody else chose, so the
+// endpoint is capped well below the global limit.
+const linkMetadataLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: Number(process.env.LINK_METADATA_RATE_LIMIT_MAX) || 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many link previews. Please try again later.",
+    },
+});
+
+// Study packs spend provider credits on every call, so they are capped harder
+// than the read endpoints.
+const aiLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: Number(process.env.AI_RATE_LIMIT_MAX) || 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many AI requests. Please try again in a few minutes.",
+    },
+});
+
+// Community posts, comments and likes are cheap to send and expensive to
+// clean up, so they get their own budget on top of the global limiter.
+const contentLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: Number(process.env.CONTENT_RATE_LIMIT_MAX) || 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many posts or comments. Please slow down and try again later.",
+    },
+});
+
 module.exports = {
     globalLimiter,
     loginLimiter,
@@ -83,5 +122,8 @@ module.exports = {
     verifyOtpLimiter,
     resendOtpLimiter,
     forgotPasswordLimiter,
-    resetPasswordLimiter
+    resetPasswordLimiter,
+    linkMetadataLimiter,
+    aiLimiter,
+    contentLimiter
 };

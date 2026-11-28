@@ -2,6 +2,7 @@ const ResourceModel = require("../models/ResourcesModel");
 const CategoryModel = require("../models/CategoriesModel") 
 
 const AppError = require("../utils/AppError");
+const SearchIndexService = require("./SearchIndexService");
 
 const verifyCategoryReference = async (categoryId) => {
   if (!categoryId) {
@@ -21,10 +22,18 @@ const createResource = async (userId,resourceData) => {
     ...resourceData,
     createdBy:userId
   });
+
+  // Keep the vector index current so search and duplicate checks see this
+  // resource immediately; the background job retries anything that fails.
+  await SearchIndexService.safeIndex(
+    SearchIndexService.indexResource(resource),
+    `resource ${resource._id}`,
+  );
+
   return resource;
 }
 
-const getResources = async({page=1,limit=10,search,type,category,sort="newest"} = {}) => {
+const getResources = async({page=1,limit=10,search,type,category,pricing,linkStatus,sort="newest"} = {}) => {
   const skip = (page-1) * limit;
   const filter = {};
 
@@ -42,6 +51,14 @@ const getResources = async({page=1,limit=10,search,type,category,sort="newest"} 
 
   if(category){
     filter.category = category;
+  }
+
+  if(pricing){
+    filter.pricing = pricing;
+  }
+
+  if(linkStatus){
+    filter.linkStatus = linkStatus;
   }
 
   let sortOption = {createdAt: -1};
@@ -102,7 +119,7 @@ const updateResource = async(resourceId,userId,updateData) => {
     await verifyCategoryReference(updateData.category);
   }
 
-  return await ResourceModel.findByIdAndUpdate(
+  const updated = await ResourceModel.findByIdAndUpdate(
     resourceId,
     updateData,
     {
@@ -112,6 +129,13 @@ const updateResource = async(resourceId,userId,updateData) => {
   )
   .populate("createdBy","fullname email")
   .populate("category","name");
+
+  await SearchIndexService.safeIndex(
+    SearchIndexService.indexResource(updated),
+    `resource ${resourceId}`,
+  );
+
+  return updated;
 }
 
 const deleteResource = async (resourceId,userId) => {
@@ -125,6 +149,7 @@ const deleteResource = async (resourceId,userId) => {
   }
 
   await ResourceModel.findByIdAndDelete(resourceId);
+  await SearchIndexService.removeEntry("resource", resourceId);
 }
 
 module.exports = {

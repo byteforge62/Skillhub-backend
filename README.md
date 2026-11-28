@@ -163,6 +163,30 @@ GOOGLE_CX_ID=your-custom-search-engine-id
 # Allowed CORS origin — set to your frontend URL
 CLIENT_URL=http://localhost:5173
 
+# Link health worker (optional — every value below has a default)
+LINK_HEALTH_ENABLED=true
+LINK_HEALTH_INTERVAL_MS=21600000      # 6 hours between sweeps
+LINK_HEALTH_BATCH_SIZE=50            # resources checked per sweep
+LINK_HEALTH_START_DELAY_MS=30000     # wait before the first sweep after boot
+
+# Optional GitHub token — raises the API limit for repository previews
+GITHUB_TOKEN=
+
+# AI provider (OpenAI-compatible). Without a key, search uses local vectors and
+# study packs answer 503 instead of inventing content.
+AI_API_KEY=
+AI_BASE_URL=https://api.z.ai/api/paas/v4
+AI_CHAT_MODEL=glm-4
+AI_EMBEDDING_MODEL=embedding-3
+
+# Embeddings and search tuning
+EMBEDDING_PROVIDER=            # set to "local" to force the offline vectors
+SEARCH_MIN_SCORE=              # default 0.12 local / 0.25 remote
+DUPLICATE_THRESHOLD=           # default 0.62 local / 0.82 remote
+SEARCH_INDEX_ENABLED=true
+SEARCH_INDEX_INTERVAL_MS=1800000
+SEARCH_INDEX_BATCH_SIZE=25
+
 # Server port
 PORT=8000
 ```
@@ -333,6 +357,225 @@ curl http://localhost:8000/health
 | `friend_request_received` | `{ from }` | Incoming friend request |
 | `friend_request_updated` | `{ requestId, status }` | Friend request status change |
 | `error` | `{ message }` | Operation error |
+
+---
+
+## 🔗 External links
+
+Resources point at pages other people own, so the API both previews those links
+and checks that they still resolve.
+
+### Link health worker
+
+`jobs/LinkHealthJob.js` sweeps the resource library on an interval
+(`LINK_HEALTH_INTERVAL_MS`, default 6 hours) and writes the result back onto
+the resource:
+
+| Field | Meaning |
+|---|---|
+| `linkStatus` | `unchecked` · `ok` · `broken` · `restricted` · `unreachable` |
+| `linkStatusCode` | Last HTTP status, or `null` when the host never answered |
+| `linkCheckedAt` | When the URL was last visited |
+| `linkError` | Short, user-safe reason for a non-`ok` result |
+
+`restricted` covers 401/403/429/451 — a gated page is not a dead one — and a
+5xx is reported as `unreachable` so a temporary outage does not permanently
+flag a resource. A failed `HEAD` is retried as a ranged `GET`, because several
+hosts refuse `HEAD` while serving the page normally.
+
+A short Redis lock (`skillhub:link-health:sweep`) keeps two API instances from
+running the same sweep. When Redis is not connected the sweep still runs, with
+only the in-process guard.
+
+```bash
+# One manual sweep (optionally: a batch size, then --force to recheck fresh links)
+npm run links:check
+npm run links:check -- 100 --force
+```
+
+Admin endpoints:
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/link-health/summary` | Counts by status plus the 20 most recent broken links |
+| `POST` | `/link-health/run` | Run a bounded sweep now (`{ limit, force }`, max 200 per call) |
+
+Resources also accept `?linkStatus=broken` when listing them.
+
+### Link metadata preview
+
+`POST /links/metadata` with `{ "url": "https://…" }` returns the title,
+description, thumbnail, site name, video duration and star count that a pasted
+link carries:
+
+```json
+{
+  "success": true,
+  "data": {
+    "url": "https://github.com/facebook/react",
+    "provider": "github",
+    "title": "facebook/react",
+    "description": "The library for web and native user interfaces",
+    "thumbnail": "https://avatars.githubusercontent.com/u/69631",
+    "siteName": "GitHub",
+    "durationSeconds": null,
+    "stars": 231000,
+    "fetchedAt": "2026-01-01T10:00:00.000Z",
+    "cached": false
+  }
+}
+```
+
+- **YouTube** — oEmbed for the title, channel and thumbnail; the watch page is
+  read for `lengthSeconds`, since oEmbed does not report duration.
+- **Vimeo** — oEmbed, which includes duration.
+- **GitHub** — the REST API for stars and owner avatar (`GITHUB_TOKEN` raises
+  the 60/hour anonymous limit). A rate-limited API falls back to OpenGraph.
+- **Everything else** — OpenGraph, then Twitter cards, then the page `<title>`.
+
+A field that cannot be read stays `null`; nothing is estimated. Results are
+cached for 30 minutes per URL, and tracking parameters are stripped before the
+fetch. The endpoint is authenticated and rate limited
+(`LINK_METADATA_RATE_LIMIT_MAX`, default 60 per 10 minutes).
+
+### Outbound request safety
+
+Both features fetch URLs chosen by users, so every request passes through
+`utils/urlGuard.js` and `utils/safeFetch.js`:
+
+- only `http`/`https`, and no embedded credentials;
+- the hostname is resolved and rejected when it lands on a loopback, private,
+  link-local, CGNAT or multicast address (including `169.254.169.254`);
+- each redirect hop is re-checked, up to three hops;
+- responses are capped at 512 KB and 8 seconds.
+
+---
+
+## 🔎 Semantic search, study packs and duplicate checks
+
+All three features share one embedding layer (`services/EmbeddingService.js`)
+and one vector index (`models/SearchIndexModel.js`).
+
+### How the index works
+
+- `EmbeddingService` uses the AI provider's `/embeddings` endpoint when a key is
+  configured, and a deterministic local vectoriser otherwise. Local vectors are
+  hashed lexical features (unigrams, bigrams, light stemming and a small
+  subject thesaurus) — they make the feature work offline, but genuine
+  paraphrase matching needs the provider. `EMBEDDING_PROVIDER=local` forces it.
+- Every index row stores the `provider` and `model` that produced its vector,
+  and search only compares vectors from the same pair, so switching providers
+  re-indexes rather than mixing incompatible spaces.
+- Courses are indexed on create, update and publish; resources on create and
+  update. Those writes are best-effort — a failed embedding never fails the
+  request.
+- `jobs/SearchIndexJob.js` backfills anything missing, changed, or embedded by
+  another model, every 30 minutes. Rebuild by hand with
+  `npm run search:index` (`--force` re-embeds everything).
+- Ranking is exact cosine similarity over up to 2,000 candidate rows, computed
+  in Node because this MongoDB has no vector index. Past that size, move the
+  candidates query to Atlas Vector Search.
+
+### `GET /search`
+
+`GET /search?q=how%20to%20center%20a%20div&type=all&limit=10` — public, no token
+needed. `type` is `all`, `course` or `resource`; `limit` is capped at 25.
+
+```json
+{
+  "success": true,
+  "data": {
+    "query": "how to center a div",
+    "provider": "local",
+    "model": "hash-256-v1",
+    "candidates": 148,
+    "results": [
+      {
+        "kind": "course",
+        "id": "66f...",
+        "title": "CSS Layout: Flexbox and Grid",
+        "description": "Build layouts that hold…",
+        "score": 0.71,
+        "category": "Frontend",
+        "thumbnail": null,
+        "url": null,
+        "meta": { "level": "Beginner", "durationMinutes": 320, "price": 0 }
+      }
+    ]
+  }
+}
+```
+
+Only published courses are returned. A cold index triggers one bounded indexing
+pass (`indexedNow: true`) instead of returning nothing.
+
+### `POST /study-pack`
+
+Authenticated, rate limited (`AI_RATE_LIMIT_MAX`, default 20 per 10 minutes).
+Send pasted notes or an article URL:
+
+```json
+{ "text": "…long notes…", "title": "Flexbox notes" }
+```
+
+or
+
+```json
+{ "url": "https://example.com/article" }
+```
+
+URLs are fetched through the same SSRF guard as link previews, stripped of
+scripts/styles, and capped at 15,000 characters before the model sees them. The
+reply is validated strictly: exactly 3 summary bullets and exactly 5 flashcards
+with `question`/`answer`. Anything else is a 502 — never a half-filled pack.
+
+```json
+{
+  "success": true,
+  "data": {
+    "summary": ["…", "…", "…"],
+    "flashcards": [{ "question": "…", "answer": "…" }],
+    "source": { "kind": "url", "url": "https://example.com/article", "characters": 9124 },
+    "model": "glm-4",
+    "generatedAt": "2026-01-01T10:00:00.000Z"
+  }
+}
+```
+
+Without `AI_API_KEY` the endpoint answers **503** with the variable to set.
+Notes under 200 characters are a **400**.
+
+### `POST /resources/duplicates`
+
+Authenticated. Run it before publishing:
+
+```json
+{ "url": "https://example.com/a", "title": "Flexbox basics", "description": "…", "excludeId": "66f…" }
+```
+
+```json
+{
+  "success": true,
+  "data": {
+    "exactUrlMatch": { "id": "66f…", "title": "Existing resource", "url": "https://example.com/a" },
+    "similar": [{ "kind": "course", "id": "66f…", "title": "CSS Layout", "score": 0.74 }],
+    "threshold": 0.62,
+    "isDuplicate": true
+  }
+}
+```
+
+The URL comparison ignores scheme, `www.`, host case, trailing slashes,
+fragments and tracking parameters, so an http/https copy or a `utm_`-tagged
+link is still caught. `excludeId` lets an edit check itself without matching.
+
+### Provider setup
+
+Any OpenAI-compatible endpoint works: set `AI_API_KEY` (or `ZAI_API_KEY` /
+`OPENAI_API_KEY`) and, if it is not Z.ai, `AI_BASE_URL`. The recommended default
+is Z.ai's `https://api.z.ai/api/paas/v4` with `glm-4` for chat and
+`embedding-3` for vectors; override both with `AI_CHAT_MODEL` and
+`AI_EMBEDDING_MODEL`. Keys stay server-side.
 
 ---
 

@@ -33,6 +33,10 @@ const createResourceSchema = z.object({
       .max(10)
       .optional()
       .default([]),
+
+    pricing: z.enum(["free", "freemium", "paid"]).nullable().optional(),
+
+    estimatedMinutes: z.number().int().min(0).max(6000).nullable().optional(),
   }),
 });
 
@@ -51,6 +55,8 @@ const updateResourceSchema = z.object({
         .array(z.string().trim().min(1).max(50))
         .max(10)
         .optional(),
+      pricing: z.enum(["free", "freemium", "paid"]).nullable().optional(),
+      estimatedMinutes: z.number().int().min(0).max(6000).nullable().optional(),
     })
     .refine((data) => Object.keys(data).length > 0, {
       message: "At least one field is required to update the resource",
@@ -66,6 +72,10 @@ const resourceQuerySchema = z.object({
       .enum(["link", "document", "video", "repository"])
       .optional(),
     category: objectIdSchema.optional(),
+    pricing: z.enum(["free", "freemium", "paid"]).optional(),
+    linkStatus: z
+      .enum(["unchecked", "ok", "broken", "restricted", "unreachable"])
+      .optional(),
     sort: z
       .enum(["newest", "oldest"])
       .default("newest"),

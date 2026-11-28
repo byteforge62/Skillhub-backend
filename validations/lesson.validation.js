@@ -35,14 +35,30 @@ const imageBlockSchema = z.object({
 const videoBlockSchema = z.object({
   type: z.literal("video"),
   order: z.number().int().min(1),
-  data: z.object({
-    url: httpUrlSchema,
-    provider: z.string().trim().min(1).max(50).optional(),
-    // Optional metadata supplied by the author. Never generated here: an empty
-    // value means "unknown", not a placeholder.
-    title: z.string().trim().max(200).optional().default(""),
-    thumbnail: z.string().trim().max(1000).optional().default(""),
-  }),
+  data: z
+    .object({
+      url: httpUrlSchema,
+      provider: z.string().trim().min(1).max(50).optional(),
+      // Optional metadata supplied by the author. Never generated here: an empty
+      // value means "unknown", not a placeholder.
+      title: z.string().trim().max(200).optional().default(""),
+      thumbnail: z.string().trim().max(1000).optional().default(""),
+      // Clip offsets in seconds. Absent means "the whole video", which is why
+      // they are not defaulted to 0 here.
+      startSeconds: z.number().int().min(0).max(360000).optional(),
+      endSeconds: z.number().int().min(0).max(360000).optional(),
+    })
+    .refine(
+      (data) => !(data.endSeconds !== undefined && data.startSeconds === undefined),
+      { message: "A clip end requires a clip start" },
+    )
+    .refine(
+      (data) =>
+        data.startSeconds === undefined ||
+        data.endSeconds === undefined ||
+        data.endSeconds > data.startSeconds,
+      { message: "A clip end must come after its start" },
+    ),
 });
 
 const calloutBlockSchema = z.object({

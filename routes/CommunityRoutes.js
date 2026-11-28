@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const communityController = require("../controllers/CommunityController");
 const authMiddleware = require("../middleware/authMiddleware");
+const rateLimiter = require("../middleware/rateLimiter");
 const validate = require("../middleware/validate");
 const {
   communityIdParamsSchema,
@@ -14,12 +15,16 @@ const {
 router.post(
   "/",
   authMiddleware.verifyToken,
+  rateLimiter.contentLimiter,
   validate(createCommunitySchema),
   communityController.createCommunity,
 );
 router.get("/", communityController.getCommunities);
+// Optional auth: the roster and the viewer's own role are only returned to a
+// signed-in member, while the public page still gets the description.
 router.get(
   "/:id",
+  authMiddleware.optionalAuth,
   validate(communityIdParamsSchema),
   communityController.getCommunity,
 );

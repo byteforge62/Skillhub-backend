@@ -10,6 +10,7 @@ const { PutObjectCommand } = require("@aws-sdk/client-s3");
 
 const s3 = require("../config/s3");
 const AppError = require("../utils/AppError");
+const SearchIndexService = require("./SearchIndexService");
 
 const uploadsRoot = path.join(__dirname, "..", "uploads");
 const thumbnailExtensions = {
@@ -87,6 +88,13 @@ const createCourse = async (userId, courseData) => {
     status: "draft",
     slug: courseData.slug || (await buildSlug(courseData.title)),
   });
+
+  // Search and duplicate checks read the vector index; a failure here must not
+  // fail the create, because the indexing job will retry it.
+  await SearchIndexService.safeIndex(
+    SearchIndexService.indexCourse(course),
+    `course ${course._id}`,
+  );
 
   return course;
 };
@@ -374,6 +382,12 @@ const updateCourse = async (courseId, userId, updateData) => {
   )
     .populate("createdBy", "fullname email")
     .populate("category", "name");
+
+  await SearchIndexService.safeIndex(
+    SearchIndexService.indexCourse(updatedCourse),
+    `course ${courseId}`,
+  );
+
   return updatedCourse;
 };
 
@@ -402,6 +416,11 @@ const publishCourse = async (courseId, userId) => {
   }
 
   await course.save();
+
+  await SearchIndexService.safeIndex(
+    SearchIndexService.indexCourse(course),
+    `course ${courseId}`,
+  );
 
   return course;
 };

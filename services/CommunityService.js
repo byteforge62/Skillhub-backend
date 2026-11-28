@@ -2,6 +2,7 @@ const Community = require("../models/CommunityModel");
 const Post = require("../models/PostModel");
 const AppError = require("../utils/AppError");
 const escapeRegex = require("../utils/escapeRegex");
+const { emitToCommunity } = require("../socket");
 
 const requireCommunityAdmin = (community, userId, userRole) => {
   if (userRole === "admin") {
@@ -106,10 +107,15 @@ const getCommunities = async () => {
     .populate("createdBy", "fullname avatar")
     .populate("members.userId", "fullname avatar");
 
-  return withCommunityStats(communities);
+  const shaped = await withCommunityStats(communities);
+
+  // The public directory carries counts and a five-person preview, not a
+  // roster every member can be enumerated from. Full membership is scoped to
+  // the community's own page and to its members.
+  return shaped.map(({ members, ...community }) => community);
 };
 
-const getCommunity = async (communityId) => {
+const getCommunity = async (communityId, viewer = null) => {
   const community = await Community.findById(communityId)
     .populate("createdBy", "fullname avatar")
     .populate("members.userId", "fullname avatar")
@@ -120,7 +126,25 @@ const getCommunity = async (communityId) => {
   }
 
   const [shaped] = await withCommunityStats([community]);
-  return shaped;
+
+  const viewerId = viewer?.id ? String(viewer.id) : null;
+  const isSiteAdmin = viewer?.role === "admin";
+  const memberEntry = viewerId
+    ? shaped.members.find(
+        (member) => String(member.userId?._id ?? member.userId) === viewerId,
+      )
+    : null;
+
+  // The roster is only returned to the people on it (and to site admins).
+  // Everyone else gets the counts and the preview, which is all the UI needs.
+  const canSeeRoster = isSiteAdmin || Boolean(memberEntry);
+
+  return {
+    ...shaped,
+    members: canSeeRoster ? shaped.members : undefined,
+    viewerIsMember: Boolean(memberEntry) || isSiteAdmin,
+    viewerRole: isSiteAdmin ? "admin" : memberEntry?.role ?? null,
+  };
 };
 
 const updateCommunity = async (
@@ -161,7 +185,14 @@ const joinCommunity = async (communityId, userId) => {
   }
 
   community.members.push({ userId, role: "member" });
-  return saveCommunity(community);
+  const saved = await saveCommunity(community);
+
+  emitToCommunity(communityId, "community:member:changed", {
+    communityId: String(communityId),
+    memberCount: saved.members.length,
+  });
+
+  return saved;
 };
 
 const leaveCommunity = async (communityId, userId) => {
@@ -186,7 +217,14 @@ const leaveCommunity = async (communityId, userId) => {
     (item) => item.userId.toString() !== String(userId),
   );
 
-  return saveCommunity(community);
+  const saved = await saveCommunity(community);
+
+  emitToCommunity(communityId, "community:member:changed", {
+    communityId: String(communityId),
+    memberCount: saved.members.length,
+  });
+
+  return saved;
 };
 
 const promoteToAdmin = async (
