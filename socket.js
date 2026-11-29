@@ -5,6 +5,27 @@ const User = require("./models/UserModel");
 const Community = require("./models/CommunityModel");
 const { verifyAccessToken } = require("./utils/jwt");
 const StudyRoomService = require("./services/StudyRoomService");
+const { createSocketRateLimiter } = require("./utils/socketRateLimiter");
+
+const positiveNumber = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : fallback;
+};
+
+// Shared by every connection: limits are per user, so a modified client cannot
+// multiply its budget by opening more sockets.
+const SOCKET_RATE_WINDOW_MS = positiveNumber(
+  process.env.SOCKET_RATE_LIMIT_WINDOW_MS,
+  10000,
+);
+const noteLimiter = createSocketRateLimiter({
+  windowMs: SOCKET_RATE_WINDOW_MS,
+  max: positiveNumber(process.env.SOCKET_NOTE_RATE_LIMIT_MAX, 60),
+});
+const cursorLimiter = createSocketRateLimiter({
+  windowMs: SOCKET_RATE_WINDOW_MS,
+  max: positiveNumber(process.env.SOCKET_CURSOR_RATE_LIMIT_MAX, 200),
+});
 const { corsOrigin } = require("./config/corsOrigin");
 
 let io = null;
@@ -535,6 +556,18 @@ const initializeSocket = (httpServer) => {
         // The client coalesces keystrokes and sends one write at a time, so
         // every emit here must resolve: accepted, rejected, or a conflict.
         // Dropping writes silently would leave that client's save in flight.
+        const limit = noteLimiter.consume(String(socket.userId));
+
+        if (!limit.allowed) {
+          socket.emit("study_room:note:rejected", {
+            roomId,
+            retryAfterMs: limit.retryAfterMs,
+            message:
+              "Too many note edits in a short time. Wait a moment, then edit again.",
+          });
+          return;
+        }
+
         const updated = await StudyRoomService.updateNote({
           roomId,
           userId: socket.userId,
@@ -575,6 +608,11 @@ const initializeSocket = (httpServer) => {
 
       if (!isValidId(roomId) || !position) return;
       if (now - lastCursorAt < 60) return;
+
+      // Cursors are ephemeral, so over-limit updates are dropped rather than
+      // reported; the throttle above is the first line of defence.
+      if (!cursorLimiter.consume(String(socket.userId)).allowed) return;
+
       lastCursorAt = now;
 
       const line = Number(position.line);
