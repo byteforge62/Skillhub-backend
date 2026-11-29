@@ -24,7 +24,10 @@ const verifyToken = (req, res, next) => {
 
     next();
   } catch (error) {
-    return res.status(403).json({
+    // 401, not 403: the credentials expired rather than the account lacking
+    // permission. The SPA only refreshes the session on 401, so returning 403
+    // here left every control failing until a manual reload.
+    return res.status(401).json({
       message: "Invalid or expired token",
     });
   }

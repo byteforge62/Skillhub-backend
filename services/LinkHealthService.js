@@ -2,6 +2,7 @@ const ResourceModel = require("../models/ResourcesModel");
 
 const AppError = require("../utils/AppError");
 const safeFetch = require("../utils/safeFetch");
+const NotificationService = require("./NotificationService");
 
 /**
  * Link health for the resource library.
@@ -125,6 +126,7 @@ const probeUrl = async (rawUrl, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) => {
 };
 
 const checkResource = async (resource, options = {}) => {
+  const previousStatus = resource.linkStatus;
   const result = await probeUrl(resource.url, options);
 
   await ResourceModel.updateOne(
@@ -138,6 +140,30 @@ const checkResource = async (resource, options = {}) => {
       },
     },
   );
+
+  // Tell the submitter when their link newly breaks, not on every sweep while
+  // it stays broken.
+  if (
+    result.status === LINK_STATUS.BROKEN &&
+    previousStatus !== LINK_STATUS.BROKEN &&
+    resource.createdBy
+  ) {
+    try {
+      await NotificationService.createNotification({
+        userId: resource.createdBy,
+        type: "resource_link_broken",
+        message: `“${resource.title}” no longer opens (HTTP ${result.statusCode})`,
+        link: "/resources",
+        data: {
+          resourceId: String(resource._id),
+          url: resource.url,
+          statusCode: result.statusCode,
+        },
+      });
+    } catch (error) {
+      console.error("Link health notification error:", error.message);
+    }
+  }
 
   return { ...result, resourceId: resource._id, url: resource.url };
 };
@@ -168,7 +194,7 @@ const sweepResources = async ({
   timeoutMs = DEFAULT_TIMEOUT_MS,
 } = {}) => {
   const resources = await ResourceModel.find(buildSweepFilter({ force, staleAfterHours }))
-    .select("_id title url")
+    .select("_id title url linkStatus createdBy")
     .sort({ linkCheckedAt: 1, createdAt: 1 })
     .limit(limit)
     .lean();

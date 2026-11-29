@@ -21,6 +21,17 @@ const AllNotificationForUser = catchAsync(async (req, res) => {
   );
 });
 
+/** The signed-in user's own feed, including the unread badge count. */
+const MyNotifications = catchAsync(async (req, res) => {
+  const feed = await NotificationService.getNotificationFeed(req.user.id);
+
+  return ResponseHandler.success(
+    res,
+    "Notifications fetched successfully",
+    feed,
+  );
+});
+
 const ReadMessage = catchAsync(async (req, res) => {
   const notification = await NotificationService.markAsRead(
     req.validated.params.id,
@@ -34,7 +45,15 @@ const ReadMessage = catchAsync(async (req, res) => {
   );
 });
 
+const ReadAll = catchAsync(async (req, res) => {
+  const result = await NotificationService.markAllAsRead(req.user.id);
+
+  return ResponseHandler.success(res, "Notifications marked as read", result);
+});
+
 module.exports = {
   AllNotificationForUser,
+  MyNotifications,
   ReadMessage,
+  ReadAll,
 };

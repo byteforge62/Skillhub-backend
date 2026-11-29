@@ -37,6 +37,8 @@ const linkMetadataRoutes = require("./routes/LinkMetadataRoutes")
 const linkHealthRoutes = require("./routes/LinkHealthRoutes")
 const searchRoutes = require("./routes/SearchRoutes")
 const aiRoutes = require("./routes/AiRoutes")
+const studyRoomRoutes = require("./routes/StudyRoomRoutes")
+const skillTreeRoutes = require("./routes/SkillTreeRoutes")
 const errorHandler = require("./middleware/errorHandler")
 const app = express();
 
@@ -62,8 +64,15 @@ app.use(cors({
       "http://localhost:5173",
       "http://localhost:3000"
     ].filter(Boolean);
-    
-    if (!origin || allowedOrigins.includes(origin)) {
+
+    // Vite is served from either hostname during local development, and the
+    // preview panel uses 127.0.0.1. Treat both loopback spellings as the same
+    // origin so public pages such as the landing page can load their data.
+    const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
+      origin || "",
+    );
+
+    if (!origin || allowedOrigins.includes(origin) || isLoopback) {
       callback(null, true);
     } else {
       callback(new Error("Not allowed by CORS"));
@@ -107,6 +116,8 @@ app.use(linkMetadataRoutes)
 app.use(linkHealthRoutes)
 app.use(searchRoutes)
 app.use(aiRoutes)
+app.use(studyRoomRoutes)
+app.use(skillTreeRoutes)
 
 // Last in the chain: normalises AppError, zod, mongoose and cast failures into
 // the same { success, message, errors } JSON shape the SPA already renders.

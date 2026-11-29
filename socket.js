@@ -4,6 +4,7 @@ const MessagesModel = require("./models/MessagesModel");
 const User = require("./models/UserModel");
 const Community = require("./models/CommunityModel");
 const { verifyAccessToken } = require("./utils/jwt");
+const StudyRoomService = require("./services/StudyRoomService");
 
 let io = null;
 
@@ -24,6 +25,63 @@ const emitToCommunity = (communityId, event, payload) => {
     console.error("Community emit error:", error.message);
   }
 };
+
+// Study rooms hold a shared note in MongoDB and cursors in memory. Presence is
+// per socket, so two tabs of the same learner appear as two cursors.
+const STUDY_ROOM_PREFIX = "study_room:";
+const studyRoomKey = (roomId) => `${STUDY_ROOM_PREFIX}${String(roomId)}`;
+
+const CURSOR_COLORS = ["#2563eb", "#db2777", "#ea580c", "#0f766e", "#7c3aed"];
+
+const colorForUser = (userId) => {
+  const value = String(userId || "");
+  let hash = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  }
+
+  return CURSOR_COLORS[hash % CURSOR_COLORS.length];
+};
+
+// roomId -> Map<socketId, participant>
+const studyPresence = new Map();
+
+const presenceFor = (roomId) =>
+  Array.from(studyPresence.get(String(roomId))?.values() || []);
+
+const dropPresence = (roomId, socketId) => {
+  const participants = studyPresence.get(String(roomId));
+  if (!participants) return [];
+
+  participants.delete(socketId);
+  if (participants.size === 0) studyPresence.delete(String(roomId));
+
+  return presenceFor(roomId);
+};
+
+const leaveStudyRoom = (roomId, socket) => {
+  const room = studyRoomKey(roomId);
+  if (!socket.rooms.has(room)) return;
+
+  const participants = dropPresence(roomId, socket.id);
+  socket.leave(room);
+
+  if (io) {
+    io.to(room).emit("study_room:presence", {
+      roomId: String(roomId),
+      participants,
+    });
+  }
+};
+
+const participantFor = (socket) => ({
+  userId: String(socket.userId),
+  name: socket.user?.fullname || "Learner",
+  avatar: socket.user?.avatar || null,
+  color: colorForUser(socket.userId),
+  position: null,
+});
 // User id -> socket id. Direct messages are addressed to the user, never to a
 // socket, so a reconnect with a new socket id keeps working.
 const connectedUsers = new Map(); // userId -> socketId
@@ -37,8 +95,14 @@ const initializeSocket = (httpServer) => {
           "http://localhost:5173",
           "http://localhost:3000"
         ].filter(Boolean);
-        
-        if (!origin || allowedOrigins.includes(origin)) {
+
+        // Match the HTTP CORS policy: both loopback spellings are the same
+        // local origin, so the dev server works from localhost or 127.0.0.1.
+        const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
+          origin || "",
+        );
+
+        if (!origin || allowedOrigins.includes(origin) || isLoopback) {
           callback(null, true);
         } else {
           callback(new Error("Not allowed by CORS"));
@@ -434,13 +498,127 @@ const initializeSocket = (httpServer) => {
     });
 
     // ===============================
+    // STUDY ROOM EVENTS
+    // ===============================
+    let studyRoomJoins = 0;
+    let lastNoteAt = 0;
+    let lastCursorAt = 0;
+
+    socket.on("study_room:join", async (data) => {
+      try {
+        const roomId = String(data?.roomId || "");
+
+        if (!isValidId(roomId)) {
+          return emitValidationError("Invalid study room ID");
+        }
+
+        if (studyRoomJoins >= 10) {
+          return emitValidationError("Too many study rooms in one session");
+        }
+
+        // Membership is checked before the socket is allowed into the room, so
+        // a non-member can neither read edits nor see who is studying.
+        await StudyRoomService.assertMember(roomId, socket.userId);
+
+        const room = studyRoomKey(roomId);
+        const participants = studyPresence.get(roomId) || new Map();
+        participants.set(socket.id, participantFor(socket));
+        studyPresence.set(roomId, participants);
+
+        studyRoomJoins += 1;
+        socket.join(room);
+
+        io.to(room).emit("study_room:presence", {
+          roomId,
+          participants: presenceFor(roomId),
+        });
+      } catch (error) {
+        emitValidationError(error?.message || "Could not join the study room");
+      }
+    });
+
+    socket.on("study_room:leave", (data) => {
+      const roomId = String(data?.roomId || "");
+      if (isValidId(roomId)) leaveStudyRoom(roomId, socket);
+    });
+
+    socket.on("study_room:note", async (data) => {
+      try {
+        const roomId = String(data?.roomId || "");
+        const now = Date.now();
+
+        if (!isValidId(roomId)) {
+          return emitValidationError("Invalid study room ID");
+        }
+
+        // A shared note does not need a write per keystroke; 100ms keeps the
+        // pad responsive without a database write per character.
+        if (now - lastNoteAt < 100) return;
+        lastNoteAt = now;
+
+        const updated = await StudyRoomService.updateNote({
+          roomId,
+          userId: socket.userId,
+          note: data?.note,
+        });
+
+        io.to(studyRoomKey(roomId)).emit("study_room:note", {
+          ...updated,
+          roomId,
+          actorId: String(socket.userId),
+        });
+      } catch (error) {
+        emitValidationError(error?.message || "Could not save the note");
+      }
+    });
+
+    socket.on("study_room:cursor", (data) => {
+      const roomId = String(data?.roomId || "");
+      const position = data?.position;
+      const now = Date.now();
+
+      if (!isValidId(roomId) || !position) return;
+      if (now - lastCursorAt < 60) return;
+      lastCursorAt = now;
+
+      const line = Number(position.line);
+      const column = Number(position.column);
+      const safePosition = {
+        line: Number.isFinite(line) ? Math.max(0, Math.min(line, 5000)) : 0,
+        column: Number.isFinite(column)
+          ? Math.max(0, Math.min(column, 20000))
+          : 0,
+      };
+
+      const participants = studyPresence.get(roomId);
+      const me = participants?.get(socket.id);
+      if (!me) return;
+
+      me.position = safePosition;
+
+      socket.to(studyRoomKey(roomId)).emit("study_room:cursor", {
+        roomId,
+        userId: String(socket.userId),
+        name: me.name,
+        color: me.color,
+        position: safePosition,
+      });
+    });
+
+    // ===============================
     // DISCONNECT HANDLER
     // ===============================
-    
+
     socket.on("disconnect", (reason) => {
       console.log(`❌ User disconnected: ${socket.userId} (Reason: ${reason})`);
       connectedUsers.delete(socket.userId.toString());
       socket.broadcast.emit("user_offline", { userId: socket.userId });
+
+      [...socket.rooms]
+        .filter((room) => room.startsWith(STUDY_ROOM_PREFIX))
+        .forEach((room) =>
+          leaveStudyRoom(room.slice(STUDY_ROOM_PREFIX.length), socket),
+        );
     });
   });
 

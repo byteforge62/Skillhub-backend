@@ -26,4 +26,30 @@ const getActivitiesByUserId = async (userId, viewerId, viewerRole) => {
   return activities;
 };
 
-module.exports = { getActivitiesByUserId };
+/**
+ * The platform activity feed: what happened recently across the site.
+ * Entries whose author keeps their profile private are left out, so the feed
+ * never widens the visibility an author chose.
+ */
+const getActivityFeed = async ({ limit = 30 } = {}) => {
+  const cappedLimit = Math.min(Math.max(Number(limit) || 30, 1), 50);
+
+  const privateSettings = await UserSettingsModel.find({
+    $or: [{ profilePublic: false }, { showActivity: false }],
+  })
+    .select("userId")
+    .lean();
+  const hiddenUserIds = privateSettings.map((row) => row.userId);
+
+  const filter = hiddenUserIds.length ? { userId: { $nin: hiddenUserIds } } : {};
+
+  const activities = await Activity.find(filter)
+    .sort({ createdAt: -1 })
+    .limit(cappedLimit)
+    .populate("userId", "fullname avatar")
+    .lean();
+
+  return activities;
+};
+
+module.exports = { getActivitiesByUserId, getActivityFeed };

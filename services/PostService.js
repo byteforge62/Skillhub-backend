@@ -327,8 +327,16 @@ const addCommentReply = async (
     throw new AppError("Comment not found", 404);
   }
 
+  const commentOwner = comment.userId;
+
   comment.replies.push({ userId, content });
   await post.save();
+  eventEmitter.emit("post-Replied", {
+    post,
+    reply: content,
+    repliedBy: userId,
+    commentOwner,
+  });
   await post.populate("comments.userId", "fullname avatar");
 
   const reply = comment.replies[comment.replies.length - 1];

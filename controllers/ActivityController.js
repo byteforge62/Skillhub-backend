@@ -12,4 +12,12 @@ const ActivityByUserId = catchAsync(async (req, res) => {
   return ResponseHandler.success(res, "Activities fetched successfully", activities, 200);
 });
 
-module.exports = { ActivityByUserId };
+const ActivityFeed = catchAsync(async (req, res) => {
+  const activities = await ActivityService.getActivityFeed({
+    limit: req.query.limit,
+  });
+
+  return ResponseHandler.success(res, "Activity feed fetched successfully", activities);
+});
+
+module.exports = { ActivityByUserId, ActivityFeed };
