@@ -5,6 +5,7 @@ const User = require("./models/UserModel");
 const Community = require("./models/CommunityModel");
 const { verifyAccessToken } = require("./utils/jwt");
 const StudyRoomService = require("./services/StudyRoomService");
+const { corsOrigin } = require("./config/corsOrigin");
 
 let io = null;
 
@@ -89,25 +90,7 @@ const connectedUsers = new Map(); // userId -> socketId
 const initializeSocket = (httpServer) => {
   io = new Server(httpServer, {
     cors: {
-      origin: (origin, callback) => {
-        const allowedOrigins = [
-          process.env.CLIENT_URL,
-          "http://localhost:5173",
-          "http://localhost:3000"
-        ].filter(Boolean);
-
-        // Match the HTTP CORS policy: both loopback spellings are the same
-        // local origin, so the dev server works from localhost or 127.0.0.1.
-        const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
-          origin || "",
-        );
-
-        if (!origin || allowedOrigins.includes(origin) || isLoopback) {
-          callback(null, true);
-        } else {
-          callback(new Error("Not allowed by CORS"));
-        }
-      },
+      origin: corsOrigin,
       methods: ["GET", "POST"],
       credentials: true
     },
@@ -501,7 +484,6 @@ const initializeSocket = (httpServer) => {
     // STUDY ROOM EVENTS
     // ===============================
     let studyRoomJoins = 0;
-    let lastNoteAt = 0;
     let lastCursorAt = 0;
 
     socket.on("study_room:join", async (data) => {
@@ -545,27 +527,41 @@ const initializeSocket = (httpServer) => {
     socket.on("study_room:note", async (data) => {
       try {
         const roomId = String(data?.roomId || "");
-        const now = Date.now();
 
         if (!isValidId(roomId)) {
           return emitValidationError("Invalid study room ID");
         }
 
-        // A shared note does not need a write per keystroke; 100ms keeps the
-        // pad responsive without a database write per character.
-        if (now - lastNoteAt < 100) return;
-        lastNoteAt = now;
-
+        // The client coalesces keystrokes and sends one write at a time, so
+        // every emit here must resolve: accepted, rejected, or a conflict.
+        // Dropping writes silently would leave that client's save in flight.
         const updated = await StudyRoomService.updateNote({
           roomId,
           userId: socket.userId,
           note: data?.note,
+          expectedVersion: data?.noteVersion,
         });
+
+        // A stale write is rejected, not merged: the sender gets the current
+        // note and decides whether to reload or overwrite it deliberately.
+        if (updated.conflict) {
+          socket.emit("study_room:note:conflict", {
+            ...updated,
+            roomId,
+          });
+          return;
+        }
 
         io.to(studyRoomKey(roomId)).emit("study_room:note", {
           ...updated,
           roomId,
           actorId: String(socket.userId),
+          // Echoed so the sending tab can recognise its own edit. User ids are
+          // not enough: the same account may have the room open in two tabs.
+          clientId:
+            typeof data?.clientId === "string"
+              ? data.clientId.slice(0, 64)
+              : null,
         });
       } catch (error) {
         emitValidationError(error?.message || "Could not save the note");

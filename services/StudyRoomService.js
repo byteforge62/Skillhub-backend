@@ -112,10 +112,10 @@ const joinStudyRoom = async (roomId, userId) => {
 
 /** Socket gate: no membership, no room events. */
 const assertMember = async (roomId, userId) => {
-  // noteVersion must be loaded: a write bumps it, and a projection without it
-  // would compute undefined + 1 (NaN) and fail model validation.
+  // Load the version with the membership check: the write below increments it,
+  // and every accepted edit must advance the number clients already hold.
   const room = await StudyRoomModel.findById(roomId).select(
-    "members host title note noteVersion",
+    "members host title note noteVersion noteUpdatedBy noteUpdatedAt",
   );
 
   if (!room) {
@@ -129,7 +129,15 @@ const assertMember = async (roomId, userId) => {
   return room;
 };
 
-const updateNote = async ({ roomId, userId, note }) => {
+/**
+ * Writes the note only when the caller has seen the current version.
+ *
+ * The version is the compare-and-set token: the update filter includes it and
+ * the increment happens in the same atomic write, so two clients that both
+ * started from version N cannot both succeed. The loser gets the current note
+ * back instead of silently replacing the other person's text.
+ */
+const updateNote = async ({ roomId, userId, note, expectedVersion }) => {
   if (typeof note !== "string") {
     throw new AppError("The note must be text", 400);
   }
@@ -141,22 +149,55 @@ const updateNote = async ({ roomId, userId, note }) => {
     );
   }
 
-  const room = await assertMember(roomId, userId);
+  if (!Number.isInteger(expectedVersion) || expectedVersion < 0) {
+    throw new AppError(
+      "Reload the room before saving so your edit starts from the latest note",
+      409,
+    );
+  }
 
-  // Last write wins. The version is bumped server-side so every client can
-  // tell a newer edit from a stale echo of its own.
-  room.note = note;
-  room.noteVersion += 1;
-  room.noteUpdatedBy = userId;
-  room.noteUpdatedAt = new Date();
-  room.lastActiveAt = new Date();
-  await room.save();
+  // Rooms create with version 0, but rooms from before the field existed have
+  // no stored value; both are version zero to the client.
+  const versionFilter =
+    expectedVersion === 0
+      ? { $or: [{ noteVersion: 0 }, { noteVersion: { $exists: false } }] }
+      : { noteVersion: expectedVersion };
+
+  const now = new Date();
+  const updated = await StudyRoomModel.findOneAndUpdate(
+    { _id: roomId, "members.userId": userId, ...versionFilter },
+    {
+      $set: {
+        note,
+        noteUpdatedBy: userId,
+        noteUpdatedAt: now,
+        lastActiveAt: now,
+      },
+      $inc: { noteVersion: 1 },
+    },
+    { new: true },
+  );
+
+  if (updated) {
+    return {
+      note: updated.note,
+      noteVersion: updated.noteVersion,
+      noteUpdatedAt: updated.noteUpdatedAt,
+      updatedBy: String(userId),
+    };
+  }
+
+  // No write: either the caller is not a member, or someone else got there
+  // first. assertMember raises the membership error; otherwise hand back the
+  // current note so the client can offer reload or keep-mine.
+  const current = await assertMember(roomId, userId);
 
   return {
-    note: room.note,
-    noteVersion: room.noteVersion,
-    noteUpdatedAt: room.noteUpdatedAt,
-    updatedBy: String(userId),
+    conflict: true,
+    note: current.note || "",
+    noteVersion: current.noteVersion ?? 0,
+    noteUpdatedAt: current.noteUpdatedAt,
+    updatedBy: current.noteUpdatedBy ? String(current.noteUpdatedBy) : null,
   };
 };
 

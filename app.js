@@ -40,6 +40,7 @@ const aiRoutes = require("./routes/AiRoutes")
 const studyRoomRoutes = require("./routes/StudyRoomRoutes")
 const skillTreeRoutes = require("./routes/SkillTreeRoutes")
 const errorHandler = require("./middleware/errorHandler")
+const { corsOrigin } = require("./config/corsOrigin")
 const app = express();
 
 app.use(
@@ -58,26 +59,7 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 // Credentials are required for the refresh cookie, and that rules out a wildcard
 // origin: the browser needs the exact origin echoed back.
 app.use(cors({
-  origin: (origin, callback) => {
-    const allowedOrigins = [
-      process.env.CLIENT_URL,
-      "http://localhost:5173",
-      "http://localhost:3000"
-    ].filter(Boolean);
-
-    // Vite is served from either hostname during local development, and the
-    // preview panel uses 127.0.0.1. Treat both loopback spellings as the same
-    // origin so public pages such as the landing page can load their data.
-    const isLoopback = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(
-      origin || "",
-    );
-
-    if (!origin || allowedOrigins.includes(origin) || isLoopback) {
-      callback(null, true);
-    } else {
-      callback(new Error("Not allowed by CORS"));
-    }
-  },
+  origin: corsOrigin,
   credentials: true
 }));
 
