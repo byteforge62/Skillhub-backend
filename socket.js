@@ -643,16 +643,20 @@ const initializeSocket = (httpServer) => {
     // DISCONNECT HANDLER
     // ===============================
 
-    socket.on("disconnect", (reason) => {
-      console.log(`❌ User disconnected: ${socket.userId} (Reason: ${reason})`);
-      connectedUsers.delete(socket.userId.toString());
-      socket.broadcast.emit("user_offline", { userId: socket.userId });
-
+    // Socket.IO clears `socket.rooms` before "disconnect" fires, so presence
+    // must be dropped on "disconnecting", while the room list still exists.
+    socket.on("disconnecting", () => {
       [...socket.rooms]
         .filter((room) => room.startsWith(STUDY_ROOM_PREFIX))
         .forEach((room) =>
           leaveStudyRoom(room.slice(STUDY_ROOM_PREFIX.length), socket),
         );
+    });
+
+    socket.on("disconnect", (reason) => {
+      console.log(`❌ User disconnected: ${socket.userId} (Reason: ${reason})`);
+      connectedUsers.delete(socket.userId.toString());
+      socket.broadcast.emit("user_offline", { userId: socket.userId });
     });
   });
 
