@@ -31,16 +31,16 @@ const shapeRoom = (room, viewerId) => {
   const plain = typeof room?.toObject === "function" ? room.toObject() : room;
   const member = isMember(plain, viewerId);
 
+  const note = member ? plain.note || "" : "";
+
   return {
     ...plain,
-    note: member ? plain.note : "",
+    note,
     noteUpdatedBy: member ? plain.noteUpdatedBy : null,
-    canRead: member,
     isMember: member,
-    isHost: idOf(plain.host) === String(viewerId),
     memberCount: plain.members?.length || 0,
     capacity: MAX_MEMBERS,
-    preview: String(plain.note || "").trim().slice(0, 120),
+    preview: note.trim().slice(0, 120),
   };
 };
 
@@ -115,7 +115,7 @@ const assertMember = async (roomId, userId) => {
   // Load the version with the membership check: the write below increments it,
   // and every accepted edit must advance the number clients already hold.
   const room = await StudyRoomModel.findById(roomId).select(
-    "members host title note noteVersion noteUpdatedBy noteUpdatedAt",
+    "members note noteVersion noteUpdatedBy noteUpdatedAt",
   );
 
   if (!room) {
@@ -202,9 +202,6 @@ const updateNote = async ({ roomId, userId, note, expectedVersion }) => {
 };
 
 module.exports = {
-  MAX_MEMBERS,
-  NOTE_LIMIT,
-  isMember,
   createStudyRoom,
   listStudyRooms,
   getStudyRoom,
