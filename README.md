@@ -654,6 +654,11 @@ The backend is deployed on **Render** as a Web Service:
 1. Connect your GitHub repository to Render
 2. Set environment variables in the Render dashboard:
    - `MONGO_URI`, `JWT_SECRET`, `GOOGLE_API_KEY`, `GOOGLE_CX_ID`, `CLIENT_URL`
+   - `REDIS_URL` — the **Internal Redis URL** of a Render Key Value instance
+     (`redis://red-…:6379`). `rediss://…` enables TLS automatically, and
+     `REDIS_TLS=true` forces it for an external endpoint given as host/port.
+     Use the internal URL for services in the same region; the external URL is
+     for local development only.
 3. Auto-deploy triggers on push to `main` via GitHub Actions deploy hook
 
 ### Environment Variables Reference
@@ -664,6 +669,9 @@ The backend is deployed on **Render** as a Web Service:
 | `JWT_SECRET` | ✅ | — | JWT signing secret |
 | `PORT` | ❌ | `8000` | Server port |
 | `CLIENT_URL` | ❌ | `http://localhost:3000` | CORS allowed origin |
+| `REDIS_URL` | ❌ | — | Redis connection string; takes precedence over host/port |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | ❌ | `127.0.0.1` / `6379` | Local Redis |
+| `REDIS_TLS` | ❌ | `false` | Force TLS when no `rediss://` URL is used |
 | `GOOGLE_API_KEY` | ❌ | — | Google Custom Search API key |
 | `GOOGLE_CX_ID` | ❌ | — | Google Custom Search Engine ID |
 

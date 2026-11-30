@@ -1,12 +1,15 @@
 const route = require("express").Router();
 const UserController = require("../controllers/UserController");
 const authMiddleware = require("../middleware/authMiddleware");
-const {registerSchema,loginSchema} = require("../validations/auth.validation");
-const verifyEmailSchema = require("../validations/auth/verifyEmailSchema");
-const forgotPasswordSchema = require("../validations/auth/forgotPasswordSchema");
-const verifyResetOtpSchema = require("../validations/auth/verifyResetOtpSchema");
-const resetPasswordSchema = require("../validations/auth/resetPasswordSchema");
-const resendVerificationSchema = require("../validations/auth/resendVerificationSchema")
+const {
+  registerSchema,
+  loginSchema,
+  verifyEmailSchema,
+  forgotPasswordSchema,
+  verifyResetOtpSchema,
+  resetPasswordSchema,
+  resendVerificationSchema,
+} = require("../validations/auth.validation");
 const validate = require("../middleware/validate");
 const rateLimiter = require("../middleware/rateLimiter");
 const uploadAvatar = require("../middleware/avatarUpload");

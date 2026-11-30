@@ -1,4 +1,6 @@
-const resend = require("../config/resend");
+const { Resend } = require("resend");
+
+const resend = new Resend(process.env.RESEND_API_KEY);
 const AppError = require("../utils/AppError");
 
 const sendVerificationOTP = async (email, fullname, otp) => {
