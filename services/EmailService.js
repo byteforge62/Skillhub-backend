@@ -1,11 +1,26 @@
 const { Resend } = require("resend");
 
-const resend = new Resend(process.env.RESEND_API_KEY);
 const AppError = require("../utils/AppError");
+
+// Built on first send so a missing RESEND_API_KEY is a clear request-time
+// error instead of a crash while the app (or a test) is being imported.
+let resendClient = null;
+const getResend = () => {
+  if (!resendClient) {
+    if (!process.env.RESEND_API_KEY) {
+      throw new AppError(
+        "Email delivery is not configured. Set RESEND_API_KEY.",
+        500,
+      );
+    }
+    resendClient = new Resend(process.env.RESEND_API_KEY);
+  }
+  return resendClient;
+};
 
 const sendVerificationOTP = async (email, fullname, otp) => {
   try {
-    await resend.emails.send({
+    await getResend().emails.send({
       from: process.env.EMAIL_FROM,
       to: email,
       subject: "Verify Your Skillhub Account",
@@ -35,7 +50,7 @@ const sendVerificationOTP = async (email, fullname, otp) => {
 
 const sendPasswordResetOTP = async (email, fullname, otp) => {
   try {
-    await resend.emails.send({
+    await getResend().emails.send({
       from: process.env.EMAIL_FROM,
       to: email,
       subject: "Reset Your Skillhub Password",

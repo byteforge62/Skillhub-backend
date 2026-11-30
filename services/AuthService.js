@@ -14,6 +14,10 @@ const { sendVerificationOTP, sendPasswordResetOTP } = require("./EmailService");
 const RedisService = require("../services/RedisService");
 const bcrypt = require("bcrypt");
 const AppError = require("../utils/AppError");
+const logger = require("../config/logger");
+
+// Wrong guesses allowed against a single stored code before it is burned.
+const MAX_EMAIL_VERIFICATION_ATTEMPTS = 5;
 
 const login = async (email, password, req) => {
   const normalizedEmail = email.trim().toLowerCase();
@@ -116,15 +120,37 @@ const register = async (userData) => {
     isEmailVerified: false,
   });
 
-  await RedisService.storeEmailVerificationOTP(
-    newUser._id.toString(),
-    hashedOTP,
-  );
-  await sendVerificationOTP(newUser.email, newUser.fullname, otp);
+  // The account only exists if the whole signup completes. If storing the code
+  // or sending the mail fails, undo the user and its settings so the address is
+  // not left blocked by an unusable, unverified account.
+  try {
+    await RedisService.storeEmailVerificationOTP(
+      newUser._id.toString(),
+      hashedOTP,
+    );
+    await UserSettings.create({
+      userId: newUser._id,
+    });
+    await sendVerificationOTP(newUser.email, newUser.fullname, otp);
+  } catch (error) {
+    const cleanup = await Promise.allSettled([
+      UserSettings.deleteOne({ userId: newUser._id }),
+      UserModel.deleteOne({ _id: newUser._id }),
+      RedisService.deleteEmailVerificationOTP(newUser._id.toString()),
+      RedisService.clearEmailVerificationAttempts(newUser._id.toString()),
+    ]);
 
-  await UserSettings.create({
-    userId: newUser._id,
-  });
+    const failed = cleanup.filter((result) => result.status === "rejected");
+    if (failed.length > 0) {
+      logger.error(
+        `Registration rollback incomplete for user ${newUser._id}: ${failed
+          .map((result) => result.reason?.message ?? String(result.reason))
+          .join("; ")}`,
+      );
+    }
+
+    throw error;
+  }
 
   return {
     email: newUser.email,
@@ -156,12 +182,29 @@ const verifyEmail = async ({ email, otp }) => {
 
   const isValidOTP = verifyOTP(otp, storedOTP);
   if (!isValidOTP) {
+    const attempts = await RedisService.incrementEmailVerificationAttempts(
+      user._id.toString(),
+    );
+
+    // Burn the code at the cap so the remaining digits cannot be guessed, and
+    // force a fresh code instead of letting the same one stay attackable.
+    if (attempts >= MAX_EMAIL_VERIFICATION_ATTEMPTS) {
+      await RedisService.deleteEmailVerificationOTP(user._id.toString());
+      await RedisService.clearEmailVerificationAttempts(user._id.toString());
+
+      throw new AppError(
+        "Too many invalid verification attempts. Please request a new OTP.",
+        400,
+      );
+    }
+
     throw new AppError("Invalid verification OTP.", 400);
   }
 
   user.isEmailVerified = true;
   await user.save();
   await RedisService.deleteEmailVerificationOTP(user._id.toString());
+  await RedisService.clearEmailVerificationAttempts(user._id.toString());
 
   return {
     email: user.email,
@@ -187,6 +230,8 @@ const resendVerificationOTP = async ({ email }) => {
   const hashedOTP = hashOTP(otp);
 
   await RedisService.storeEmailVerificationOTP(user._id.toString(), hashedOTP);
+  // A new code starts with a clean attempt budget.
+  await RedisService.clearEmailVerificationAttempts(user._id.toString());
   await sendVerificationOTP(user.email, user.fullname, otp);
 
   return {
@@ -402,6 +447,7 @@ const changePassword = async (
 };
 
 module.exports = {
+  MAX_EMAIL_VERIFICATION_ATTEMPTS,
   login,
   register,
   changePassword,

@@ -2,7 +2,7 @@ const rateLimit = require("express-rate-limit");
 
 const globalLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: Number(process.env.GLOBAL_RATE_LIMIT_MAX),
+    max: Number(process.env.GLOBAL_RATE_LIMIT_MAX) || 300,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -13,7 +13,7 @@ const globalLimiter = rateLimit({
 
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: Number(process.env.AUTH_RATE_LIMIT_MAX),
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -24,7 +24,7 @@ const loginLimiter = rateLimit({
 
 const registerLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: Number(process.env.AUTH_RATE_LIMIT_MAX),
+    max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -35,7 +35,7 @@ const registerLimiter = rateLimit({
 
 const verifyOtpLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
-    max: Number(process.env.OTP_RATE_LIMIT_MAX),
+    max: Number(process.env.OTP_RATE_LIMIT_MAX) || 5,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -46,7 +46,7 @@ const verifyOtpLimiter = rateLimit({
 
 const resendOtpLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
-    max: Number(process.env.RESEND_OTP_RATE_LIMIT_MAX),
+    max: Number(process.env.RESEND_OTP_RATE_LIMIT_MAX) || 3,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -57,7 +57,7 @@ const resendOtpLimiter = rateLimit({
 
 const forgotPasswordLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
-    max: Number(process.env.OTP_RATE_LIMIT_MAX),
+    max: Number(process.env.OTP_RATE_LIMIT_MAX) || 5,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -68,7 +68,7 @@ const forgotPasswordLimiter = rateLimit({
 
 const resetPasswordLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,
-    max: Number(process.env.OTP_RATE_LIMIT_MAX),
+    max: Number(process.env.OTP_RATE_LIMIT_MAX) || 5,
     standardHeaders: true,
     legacyHeaders: false,
     message: {

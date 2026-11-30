@@ -17,15 +17,15 @@ app.use(errorHandler);
 
 const userId = "507f1f77bcf86cd799439011";
 const otherUserId = "507f1f77bcf86cd799439099";
-const token = jwt.sign(
-  { id: userId, role: "user" },
-  process.env.ACCESS_TOKEN_SECRET || "test-settings-secret",
-);
+
+// Set the secret before signing: CI already exports a real
+// ACCESS_TOKEN_SECRET, so a token signed before this assignment would be
+// verified against a different key and every request would 401.
+const accessSecret = "test-settings-secret";
+process.env.ACCESS_TOKEN_SECRET = accessSecret;
+const token = jwt.sign({ id: userId, role: "user" }, accessSecret);
 
 describe("user settings routes", () => {
-  beforeAll(() => {
-    process.env.ACCESS_TOKEN_SECRET = "test-settings-secret";
-  });
 
   beforeEach(() => {
     jest.clearAllMocks();

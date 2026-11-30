@@ -2,6 +2,7 @@ const redis = require("../config/redis");
 const EMAIL_VERIFICATION_PREFIX = "verify-email:";
 const PASSWORD_RESET_PREFIX = "password-reset:";
 const LOGIN_ATTEMPTS_PREFIX = "login-attempts:";
+const EMAIL_VERIFICATION_ATTEMPTS_PREFIX = "verify-email-attempts:";
 
 class RedisService {
 
@@ -47,6 +48,21 @@ class RedisService {
 
     async deleteEmailVerificationOTP(userId){
         return await redis.del(`${EMAIL_VERIFICATION_PREFIX}${userId}`);
+    }
+
+    // Failed guesses against one stored code. The counter expires with the code,
+    // so a fresh code always starts from zero.
+    async incrementEmailVerificationAttempts(userId){
+        const key = `${EMAIL_VERIFICATION_ATTEMPTS_PREFIX}${userId}`;
+        const attempts = await redis.incr(key);
+        if(attempts === 1){
+            await redis.expire(key,600);
+        }
+        return attempts;
+    }
+
+    async clearEmailVerificationAttempts(userId){
+        return await redis.del(`${EMAIL_VERIFICATION_ATTEMPTS_PREFIX}${userId}`);
     }
     // Password Reset OTP
     async storePasswordResetOTP(userId, hashedOTP){

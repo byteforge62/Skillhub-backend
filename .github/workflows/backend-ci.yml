@@ -3,14 +3,8 @@ name: SkillHub Backend CI/CD
 on:
   push:
     branches: [ main ]
-    paths:
-      - 'backend/**'
-      - '.github/workflows/backend.yml'
   pull_request:
     branches: [ main ]
-    paths:
-      - 'backend/**'
-      - '.github/workflows/backend.yml'
 
 # Cancel outdated runs on the same branch/PR
 concurrency:
@@ -19,11 +13,6 @@ concurrency:
 
 permissions:
   contents: read
-
-# Set working directory if your backend lives in a subfolder (remove if backend is at repo root)
-defaults:
-  run:
-    working-directory: ./backend
 
 jobs:
   backend-ci-cd:
@@ -40,7 +29,7 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: package-lock.json
 
       # 3. Clean install dependencies
       - name: Install dependencies
@@ -57,6 +46,8 @@ jobs:
           NODE_ENV: test
           MONGO_URI: ${{ secrets.MONGO_URI }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          ACCESS_TOKEN_SECRET: ${{ secrets.ACCESS_TOKEN_SECRET }}
+          REFRESH_TOKEN_SECRET: ${{ secrets.REFRESH_TOKEN_SECRET }}
 
       # 6. Build project (only if backend has a build script)
       - name: Build project
