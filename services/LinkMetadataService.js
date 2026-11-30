@@ -289,5 +289,4 @@ module.exports = {
   getLinkMetadata,
   clearMetadataCache,
   normalizeUrl,
-  CACHE_TTL_MS,
 };

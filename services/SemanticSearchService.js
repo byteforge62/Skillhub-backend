@@ -168,5 +168,4 @@ module.exports = {
   hydrateResults,
   ensureIndexed,
   resolveMinScore,
-  MAX_CANDIDATES,
 };

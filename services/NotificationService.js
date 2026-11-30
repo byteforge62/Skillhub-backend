@@ -96,7 +96,6 @@ const markAllAsRead = async (userId) => {
 module.exports = {
   createNotification,
   getNotificationsForUser,
-  getUnreadCount,
   getNotificationFeed,
   markAsRead,
   markAllAsRead,

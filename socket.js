@@ -677,20 +677,10 @@ const getIO = () => {
   return io;
 };
 
-const getConnectedUsers = () => {
-  return Array.from(connectedUsers.keys());
-};
-
-const isUserOnline = (userId) => {
-  return connectedUsers.has(userId.toString());
-};
-
 module.exports = {
   initializeSocket,
   emitToUser,
   emitToCommunity,
   communityRoom,
   getIO,
-  getConnectedUsers,
-  isUserOnline
 };

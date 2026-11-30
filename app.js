@@ -43,6 +43,11 @@ const errorHandler = require("./middleware/errorHandler")
 const { corsOrigin } = require("./config/corsOrigin")
 const app = express();
 
+// Render terminates TLS at its proxy, so without this `req.ip` is the proxy's
+// address (rate limits would bucket every client together) and Express cannot
+// tell that the original request was HTTPS.
+app.set("trust proxy", 1);
+
 app.use(
   helmet({
     // Uploaded covers and avatars are served from this API and rendered by the
@@ -60,7 +65,11 @@ app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 // origin: the browser needs the exact origin echoed back.
 app.use(cors({
   origin: corsOrigin,
-  credentials: true
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  optionsSuccessStatus: 204,
+  maxAge: 86400,
 }));
 
 app.get("/health", (req, res) => {

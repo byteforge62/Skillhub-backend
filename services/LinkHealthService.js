@@ -296,12 +296,10 @@ const getLinkHealthSummary = async () => {
 module.exports = {
   LINK_STATUS,
   probeUrl,
-  checkResource,
   buildSweepFilter,
   sweepResources,
   getLinkHealthSummary,
   classifyStatus,
   describeError,
   DEFAULT_BATCH_SIZE,
-  DEFAULT_STALE_HOURS,
 };

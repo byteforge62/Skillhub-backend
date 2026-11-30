@@ -1,16 +1,5 @@
 const rateLimit = require("express-rate-limit");
 
-const globalLimiter = rateLimit({
-    windowMs: 15 * 60 * 1000,
-    max: Number(process.env.GLOBAL_RATE_LIMIT_MAX) || 300,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-        success: false,
-        message: "Too many requests. Please try again later.",
-    },
-});
-
 const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
@@ -116,7 +105,6 @@ const contentLimiter = rateLimit({
 });
 
 module.exports = {
-    globalLimiter,
     loginLimiter,
     registerLimiter,
     verifyOtpLimiter,

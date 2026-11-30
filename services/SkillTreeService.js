@@ -86,7 +86,5 @@ const getSkillTree = async () => {
 };
 
 module.exports = {
-  LEVEL_ORDER,
-  levelRank,
   getSkillTree,
 };

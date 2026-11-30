@@ -252,7 +252,6 @@ const subscribeToNewsletter = async (email, source = "footer") => {
 };
 
 module.exports = {
-  TOOLS,
   getPlatformStats,
   getTools,
   getToolById,

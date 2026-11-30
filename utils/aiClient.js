@@ -25,7 +25,6 @@ const baseUrl = () =>
   (
     process.env.AI_BASE_URL ||
     process.env.ZAI_API_BASE ||
-    DEFAULT_BASE_URL
   ).replace(/\/+$/, "");
 
 const chatModel = () => process.env.AI_CHAT_MODEL || "glm-4";
@@ -120,7 +119,6 @@ module.exports = {
   isConfigured,
   createEmbeddings,
   createChatCompletion,
-  apiKey,
   baseUrl,
   chatModel,
   embeddingModel,

@@ -187,8 +187,6 @@ const removeEntry = async (kind, docId) => {
 };
 
 module.exports = {
-  buildCourseText,
-  buildResourceText,
   indexCourse,
   indexResource,
   indexPending,

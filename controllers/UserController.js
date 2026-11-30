@@ -4,6 +4,17 @@ const catchAsync = require("../utils/catchAsync");
 const ResponseHandler = require("../utils/ResponseHandler");
 const AppError = require("../utils/AppError");
 
+// The SPA (Vercel) and the API (Render) are different sites in production, so
+// the refresh cookie must be SameSite=None there; browsers reject None unless
+// Secure is also set. Locally both run on http://localhost, where None+Secure
+// would be dropped, so development stays Lax. The path must match on clear.
+const refreshCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  path: "/",
+});
+
 const verifyEmail = catchAsync(async(req,res) => {
   const result = await AuthService.verifyEmail(req.body);
   return ResponseHandler.success(res,"Email verified successfully",result,200);
@@ -45,9 +56,7 @@ const LoginUser = catchAsync(async (req, res) => {
   const result = await AuthService.login(email, password, req);
 
   res.cookie("refreshToken", result.refreshToken, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    ...refreshCookieOptions(),
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
 
@@ -128,11 +137,7 @@ const logout = catchAsync(async (req, res) => {
     await AuthService.logout(refreshToken);
   }
 
-  res.clearCookie("refreshToken", {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-  });
+  res.clearCookie("refreshToken", refreshCookieOptions());
   return ResponseHandler.success(res,"Logged out successfully.",null);
 });
 

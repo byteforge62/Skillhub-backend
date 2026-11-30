@@ -81,7 +81,6 @@ const getUserSettings = async (userId) => {
 
 const updateUserSettings = async (userId, updateData) => {
   const safeUpdate = Object.fromEntries(
-    settingFields
       .filter((field) => updateData[field] !== undefined)
       .map((field) => [field, updateData[field]]),
   );
@@ -118,7 +117,6 @@ const resetUserSettings = async (userId) => {
 
 module.exports = {
   settingFields,
-  defaultSettings,
   getUserSettings,
   updateUserSettings,
   resetUserSettings,

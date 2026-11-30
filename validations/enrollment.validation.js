@@ -10,24 +10,6 @@ const createEnrollmentSchema = z.object({
   }),
 });
 
-const updateEnrollmentSchema = z.object({
-  body: z
-    .object({
-      status: z
-        .enum(["active", "completed", "dropped", "cancelled"])
-        .optional(),
-
-      progress: z
-        .number()
-        .min(0)
-        .max(100)
-        .optional(),
-    })
-    .refine((data) => Object.keys(data).length > 0, {
-      message: "At least one field is required to update the enrollment",
-    }),
-});
-
 const enrollmentIdParamsSchema = z.object({
   params: z.object({
     enrollmentId: objectIdSchema,
@@ -55,7 +37,6 @@ const lessonNoteSchema = z.object({
 
 module.exports = {
   createEnrollmentSchema,
-  updateEnrollmentSchema,
   enrollmentIdParamsSchema,
   completeLessonParamsSchema,
   lessonNoteSchema,

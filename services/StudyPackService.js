@@ -157,8 +157,5 @@ const buildStudyPack = async ({ text, url, title } = {}) => {
 
 module.exports = {
   buildStudyPack,
-  resolveSource,
   parsePayload,
-  payloadSchema,
-  MIN_SOURCE_CHARS,
 };

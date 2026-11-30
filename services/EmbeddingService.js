@@ -95,5 +95,4 @@ module.exports = {
   hashText,
   cosineSimilarity: local.cosineSimilarity,
   LOCAL_PROVIDER,
-  REMOTE_PROVIDER,
 };
