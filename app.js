@@ -39,6 +39,7 @@ const searchRoutes = require("./routes/SearchRoutes")
 const aiRoutes = require("./routes/AiRoutes")
 const studyRoomRoutes = require("./routes/StudyRoomRoutes")
 const skillTreeRoutes = require("./routes/SkillTreeRoutes")
+const learningRoutes = require("./routes/learningRoutes")
 const errorHandler = require("./middleware/errorHandler")
 const { corsOrigin } = require("./config/corsOrigin")
 const app = express();
@@ -56,7 +57,10 @@ app.use(
     contentSecurityPolicy: false,
   }),
 );
-app.use(express.json());
+// Lessons carry authored content blocks and optional visualScene graphs, so the
+// default 100kb body cap is too small for a real curriculum save. 1mb is still
+// bounded: Zod caps nodes, edges and every string field before persistence.
+app.use(express.json({ limit: "1mb" }));
 // Required by POST /refresh-token and POST /logout, which read the httpOnly
 // refresh cookie. Without this the cookie is never parsed.
 app.use(cookieParser());
@@ -109,6 +113,7 @@ app.use(searchRoutes)
 app.use(aiRoutes)
 app.use(studyRoomRoutes)
 app.use(skillTreeRoutes)
+app.use(learningRoutes)
 
 // Last in the chain: normalises AppError, zod, mongoose and cast failures into
 // the same { success, message, errors } JSON shape the SPA already renders.

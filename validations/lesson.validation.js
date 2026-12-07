@@ -119,6 +119,88 @@ const lessonBlockSchema = z.discriminatedUnion("type", [
   toolBlockSchema,
 ]);
 
+const VISUAL_MODES = [
+  "network-flow",
+  "v8-runtime",
+  "dom-tree",
+  "database-lock",
+  "docker-pipeline",
+  "custom-diagram",
+];
+
+const VISUAL_NODE_CATEGORIES = [
+  "client",
+  "server",
+  "database",
+  "queue",
+  "security",
+  "container",
+];
+
+const visualNodeSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  label: z.string().trim().min(1).max(120),
+  category: z.enum(VISUAL_NODE_CATEGORIES),
+  x: z.number(),
+  y: z.number(),
+  hoverSummary: z.string().trim().min(1).max(280),
+  deepDetail: z.string().trim().min(1).max(2000),
+  codeSnippet: z.string().max(4000).optional().default(""),
+});
+
+const visualEdgeSchema = z.object({
+  from: z.string().trim().min(1).max(80),
+  to: z.string().trim().min(1).max(80),
+  label: z.string().trim().max(120).optional().default(""),
+  stepOrder: z.number().int().min(1).max(999),
+});
+
+/**
+ * Optional lesson visual. An absent value and an explicit `null` both mean
+ * "this lesson has no interactive visual", which keeps every legacy course
+ * payload valid without a migration.
+ */
+const visualSceneSchema = z
+  .object({
+    visualMode: z.enum(VISUAL_MODES),
+    title: z.string().trim().min(2).max(120),
+    nodes: z.array(visualNodeSchema).min(1).max(30),
+    edges: z.array(visualEdgeSchema).max(50).default([]),
+  })
+  .superRefine((scene, ctx) => {
+    const ids = new Set();
+
+    scene.nodes.forEach((node, index) => {
+      if (ids.has(node.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["nodes", index, "id"],
+          message: "Node ids must be unique",
+        });
+      }
+      ids.add(node.id);
+    });
+
+    scene.edges.forEach((edge, index) => {
+      if (edge.from === edge.to) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["edges", index],
+          message: "A connection cannot start and end on the same node",
+        });
+        return;
+      }
+
+      if (!ids.has(edge.from) || !ids.has(edge.to)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["edges", index],
+          message: "A connection must reference nodes defined in this scene",
+        });
+      }
+    });
+  });
+
 const createLessonSchema = z.object({
   body: z.object({
     title: z
@@ -143,6 +225,7 @@ const createLessonSchema = z.object({
       .int("Lesson order must be a whole number")
       .min(1),
     isPreview: z.boolean().default(false),
+    visualScene: visualSceneSchema.nullable().optional().default(null),
   }),
 });
 
@@ -155,6 +238,7 @@ const updateLessonSchema = z.object({
       duration: z.number().int().min(0).optional(),
       order: z.number().int().min(1).optional(),
       isPreview: z.boolean().optional(),
+      visualScene: visualSceneSchema.nullable().optional(),
     })
     .refine((data) => Object.keys(data).length > 0, {
       message: "At least one field is required to update the lesson",
@@ -163,6 +247,7 @@ const updateLessonSchema = z.object({
 
 module.exports = {
   lessonBlockSchema,
+  visualSceneSchema,
   createLessonSchema,
   updateLessonSchema,
 };
