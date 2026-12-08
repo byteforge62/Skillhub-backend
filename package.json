@@ -8,6 +8,7 @@
     "start": "node index.js",
     "links:check": "node scripts/checkLinks.js",
     "search:index": "node scripts/indexSearch.js",
+    "thumbnails:backfill": "node scripts/backfillCourseThumbnails.js",
     "seed": "node scripts/seed.js",
     "seed:demo": "node scripts/seedDemoData.js"
   },

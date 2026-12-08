@@ -24,6 +24,8 @@ const Community = require("../models/CommunityModel");
 const Post = require("../models/PostModel");
 const Achievement = require("../models/AchievementModel");
 
+const { buildCourseThumbnail } = require("../utils/courseThumbnail");
+
 const DEMO = {
   fullname: "Avery Sinclair",
   email: "demo@skillhub.dev",
@@ -864,6 +866,12 @@ async function main() {
       language: "English",
       price: 0,
       imageUrl: blueprint.imageUrl || null,
+      thumbnail:
+        blueprint.imageUrl ||
+        buildCourseThumbnail({
+          title: blueprint.title,
+          categoryName: blueprint.category,
+        }),
       publishedAt: hoursAgo(24 * (blueprint.createdDaysAgo || 30)),
       tags: [MARK, ...blueprint.tags],
       status: "published",
@@ -924,6 +932,8 @@ async function main() {
     language: "English",
     price: 0,
     imageUrl:
+      "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1200&h=760&q=70",
+    thumbnail:
       "https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=1200&h=760&q=70",
     tags: [MARK, "documentation", "writing"],
     status: "draft",

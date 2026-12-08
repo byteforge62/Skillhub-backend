@@ -18,6 +18,8 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 const bcrypt = require("bcrypt");
 
+const { buildCourseThumbnail } = require("../utils/courseThumbnail");
+
 const User = require("../models/UserModel");
 const UserSettings = require("../models/UserSettingsModel");
 const Category = require("../models/CategoriesModel");
@@ -486,7 +488,12 @@ async function main() {
           createdBy: demo._id,
           category: category._id,
           imageUrl: blueprint.imageUrl,
-          thumbnail: blueprint.imageUrl,
+          thumbnail:
+            blueprint.imageUrl ||
+            buildCourseThumbnail({
+              title: blueprint.title,
+              categoryName: blueprint.category,
+            }),
           duration: blueprint.duration,
           level: blueprint.level,
           language: "English",

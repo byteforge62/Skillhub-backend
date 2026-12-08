@@ -3,6 +3,7 @@ const path = require("path");
 const crypto = require("crypto");
 
 const CourseModel = require("../models/CoursesModel");
+const CategoriesModel = require("../models/CategoriesModel");
 const CourseSectionModel = require("../models/CourseSectionModel");
 const LessonModel = require("../models/LessonModel");
 const EnrollmentModel = require("../models/EnrollmentModel");
@@ -11,6 +12,10 @@ const { PutObjectCommand } = require("@aws-sdk/client-s3");
 const s3 = require("../config/s3");
 const AppError = require("../utils/AppError");
 const SearchIndexService = require("./SearchIndexService");
+const {
+  buildCourseThumbnail,
+  isGeneratedThumbnail,
+} = require("../utils/courseThumbnail");
 
 const uploadsRoot = path.join(__dirname, "..", "uploads");
 const thumbnailExtensions = {
@@ -73,6 +78,24 @@ const storeThumbnailLocally = async (file) => {
   return `/uploads/course-thumbnails/${fileName}`;
 };
 
+/** Category label used by the generated cover art. */
+const categoryNameFor = async (categoryId) => {
+  if (!categoryId) return "";
+
+  const category = await CategoriesModel.findById(categoryId)
+    .select("name")
+    .lean();
+
+  return category?.name || "";
+};
+
+/** Cover used when the author did not upload one. */
+const generatedThumbnail = async (title, categoryId) =>
+  buildCourseThumbnail({
+    title,
+    categoryName: await categoryNameFor(categoryId),
+  });
+
 const s3IsConfigured = () =>
   Boolean(
     process.env.AWS_BUCKET_NAME &&
@@ -82,8 +105,15 @@ const s3IsConfigured = () =>
   );
 
 const createCourse = async (userId, courseData) => {
+  // The cover is settled here rather than left to each view, so every surface
+  // that reads a course already has one to render.
+  const thumbnail =
+    courseData.imageUrl ||
+    (await generatedThumbnail(courseData.title, courseData.category));
+
   const course = await CourseModel.create({
     ...courseData,
+    thumbnail,
     createdBy: userId,
     status: "draft",
     slug: courseData.slug || (await buildSlug(courseData.title)),
@@ -143,6 +173,7 @@ const uploadCourseThumbnail = async (courseId, userId, file) => {
   }
 
   course.imageUrl = imageUrl;
+  course.thumbnail = imageUrl;
   await course.save();
 
   return course;
@@ -375,9 +406,23 @@ const updateCourse = async (courseId, userId, updateData) => {
     throw new AppError("You are not authorized to update this course", 403);
   }
 
+  // A renamed course keeps a real cover but regenerates its derived one; a
+  // course without any cover gets one on the next save.
+  const updates = { ...updateData };
+  const nextTitle = updates.title ?? course.title;
+
+  if (updates.imageUrl) {
+    updates.thumbnail = updates.imageUrl;
+  } else if (!course.thumbnail || isGeneratedThumbnail(course.thumbnail)) {
+    updates.thumbnail = await generatedThumbnail(
+      nextTitle,
+      updates.category ?? course.category,
+    );
+  }
+
   const updatedCourse = await CourseModel.findByIdAndUpdate(
     courseId,
-    updateData,
+    updates,
     { new: true, runValidators: true },
   )
     .populate("createdBy", "fullname email")
