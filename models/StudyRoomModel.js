@@ -86,10 +86,38 @@ const StudyRoomSchema = new Schema(
       default: Date.now,
       index: true,
     },
+
+    /**
+     * Hard limit for one room (creation + two hours). Set on create; rooms that
+     * predate the field get it derived from `createdAt` the next time the list
+     * or the reaper runs.
+     */
+    expiresAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+
+    /** Set once the room is over: by its limit, or because it emptied out. */
+    endedAt: {
+      type: Date,
+      default: null,
+      index: true,
+    },
+
+    endedReason: {
+      type: String,
+      enum: {
+        values: [null, "expired", "empty"],
+        message: "Invalid study room end reason",
+      },
+      default: null,
+    },
   },
   { timestamps: true },
 );
 
 StudyRoomSchema.index({ "members.userId": 1, lastActiveAt: -1 });
+StudyRoomSchema.index({ endedAt: 1, expiresAt: 1 });
 
 module.exports = mongoose.model("StudyRoom", StudyRoomSchema);

@@ -38,7 +38,25 @@ const main = async () => {
       .select("title imageUrl category")
       .lean();
 
-    console.log(`${courses.length} course(s) without a cover`);
+    const withImage = courses.filter((course) => course.imageUrl);
+    const generated = courses.length - withImage.length;
+
+    console.log(
+      `${courses.length} course(s) without a cover: ` +
+        `${withImage.length} reuse an existing image, ` +
+        `${generated} get one generated from the title`,
+    );
+
+    // A short sample is enough to recognise a bad run before writing anything.
+    const samples = courses.slice(0, 5);
+    samples.forEach((course) =>
+      console.log(
+        `  · ${course.title} — ${course.imageUrl ? "reuses its imageUrl" : "generated from title"}`,
+      ),
+    );
+    if (courses.length > samples.length) {
+      console.log(`  …and ${courses.length - samples.length} more`);
+    }
 
     const categoryIds = [...new Set(courses.map((c) => String(c.category)).filter(Boolean))];
     const categories = categoryIds.length
@@ -60,10 +78,7 @@ const main = async () => {
           categoryName: categoryNames.get(String(course.category)) || "",
         });
 
-      if (dryRun) {
-        console.log(`  would set: ${course.title}`);
-        continue;
-      }
+      if (dryRun) continue;
 
       await CourseModel.updateOne(
         { _id: course._id },

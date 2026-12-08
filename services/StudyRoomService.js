@@ -12,10 +12,36 @@ const AppError = require("../utils/AppError");
 const MAX_MEMBERS = 5;
 const NOTE_LIMIT = 20000;
 
+/** A room closes two hours after it was created, whatever it holds. */
+const ROOM_LIFETIME_MS = 2 * 60 * 60 * 1000;
+/** A room that stays empty this long after the last learner leaves is closed. */
+const EMPTY_ROOM_GRACE_MS = 2 * 60 * 1000;
+
 const idOf = (value) => String(value?._id ?? value);
 
 const isMember = (room, userId) =>
   (room?.members || []).some((member) => idOf(member.userId) === String(userId));
+
+/**
+ * A room is over once it was closed or reached its two-hour limit. Legacy rooms
+ * created before `expiresAt` existed are handled by `adoptLegacyExpiries`.
+ */
+const isRoomOver = (room) => {
+  if (!room) return true;
+  if (room.endedAt) return true;
+  if (!room.expiresAt) return false;
+
+  return new Date(room.expiresAt).getTime() <= Date.now();
+};
+
+const assertRoomOpen = (room) => {
+  if (!isRoomOver(room)) return room;
+
+  throw new AppError(
+    "This study room has ended. Start a new room to keep studying.",
+    410,
+  );
+};
 
 const populateRoom = (query) =>
   query
@@ -62,20 +88,106 @@ const createStudyRoom = async (userId, { title, topic = "", courseId = null }) =
     }
   }
 
+  const now = Date.now();
+
   const room = await StudyRoomModel.create({
     title: String(title).trim(),
     topic: String(topic || "").trim(),
     courseId: courseId || null,
     host: userId,
     members: [{ userId, joinedAt: new Date() }],
+    lastActiveAt: new Date(now),
+    expiresAt: new Date(now + ROOM_LIFETIME_MS),
   });
 
   return shapeRoom(await getRoomOrThrow(room._id), userId);
 };
 
+/**
+ * Rooms created before the two-hour limit existed get one derived from their
+ * createdAt, so the list and the reaper treat old and new rooms alike.
+ */
+const adoptLegacyExpiries = () =>
+  StudyRoomModel.updateMany(
+    { endedAt: null, $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }] },
+    [
+      {
+        $set: {
+          expiresAt: {
+            $add: [{ $ifNull: ["$createdAt", "$$NOW"] }, ROOM_LIFETIME_MS],
+          },
+        },
+      },
+    ],
+  );
+
+/** Marks every room matching `filter` as ended and reports the ids. */
+const endRoomsWhere = async (filter, reason) => {
+  const rooms = await StudyRoomModel.find(filter).select("_id").lean();
+
+  if (rooms.length === 0) return [];
+
+  const roomIds = rooms.map((room) => String(room._id));
+
+  await StudyRoomModel.updateMany(
+    { _id: { $in: roomIds }, endedAt: null },
+    { $set: { endedAt: new Date(), endedReason: reason } },
+  );
+
+  return roomIds.map((roomId) => ({ roomId, reason }));
+};
+
+/** Ends rooms past their two-hour limit. */
+const endExpiredStudyRooms = async () => {
+  await adoptLegacyExpiries();
+
+  return endRoomsWhere(
+    { endedAt: null, expiresAt: { $lte: new Date() } },
+    "expired",
+  );
+};
+
+/**
+ * Ends rooms nobody is connected to. `activeRoomIds` are rooms that still have
+ * a socket on this process, so they are never closed underneath a learner.
+ */
+const endIdleStudyRooms = async ({ activeRoomIds = [], idleBefore = new Date() } = {}) => {
+  await adoptLegacyExpiries();
+
+  const filter = {
+    endedAt: null,
+    expiresAt: { $gt: new Date() },
+    lastActiveAt: { $lte: idleBefore },
+  };
+
+  if (activeRoomIds.length > 0) {
+    filter._id = { $nin: activeRoomIds };
+  }
+
+  return endRoomsWhere(filter, "empty");
+};
+
+/**
+ * Records that a room still has someone reading in it. Called when a learner
+ * leaves, so the empty-room grace period starts at the moment the room emptied
+ * rather than at the last keystroke.
+ */
+const touchStudyRoom = async (roomId) => {
+  await StudyRoomModel.updateOne(
+    { _id: roomId, endedAt: null },
+    { $set: { lastActiveAt: new Date() } },
+  );
+};
+
 const listStudyRooms = async (viewerId) => {
+  // Close what the clock already closed before showing the list, so an expired
+  // room never appears as open just because the minute sweep has not run yet.
+  await endExpiredStudyRooms();
+
   const rooms = await populateRoom(
-    StudyRoomModel.find().sort({ lastActiveAt: -1 }).limit(50),
+    StudyRoomModel.find({ endedAt: null, expiresAt: { $gt: new Date() } })
+      .sort({ lastActiveAt: -1 })
+      .limit(50),
   ).lean();
 
   return rooms.map((room) => shapeRoom(room, viewerId));
@@ -83,6 +195,8 @@ const listStudyRooms = async (viewerId) => {
 
 const getStudyRoom = async (roomId, userId) => {
   const room = await getRoomOrThrow(roomId);
+
+  assertRoomOpen(room);
 
   if (!isMember(room, userId)) {
     throw new AppError("Join this study room to read its shared note", 403);
@@ -93,6 +207,8 @@ const getStudyRoom = async (roomId, userId) => {
 
 const joinStudyRoom = async (roomId, userId) => {
   const room = await getRoomOrThrow(roomId);
+
+  assertRoomOpen(room);
 
   if (!isMember(room, userId)) {
     if (room.members.length >= MAX_MEMBERS) {
@@ -115,12 +231,14 @@ const assertMember = async (roomId, userId) => {
   // Load the version with the membership check: the write below increments it,
   // and every accepted edit must advance the number clients already hold.
   const room = await StudyRoomModel.findById(roomId).select(
-    "members note noteVersion noteUpdatedBy noteUpdatedAt",
+    "members note noteVersion noteUpdatedBy noteUpdatedAt endedAt expiresAt",
   );
 
   if (!room) {
     throw new AppError("Study room not found", 404);
   }
+
+  assertRoomOpen(room);
 
   if (!isMember(room, userId)) {
     throw new AppError("Join this study room first", 403);
@@ -165,7 +283,12 @@ const updateNote = async ({ roomId, userId, note, expectedVersion }) => {
 
   const now = new Date();
   const updated = await StudyRoomModel.findOneAndUpdate(
-    { _id: roomId, "members.userId": userId, ...versionFilter },
+    {
+      _id: roomId,
+      "members.userId": userId,
+      endedAt: null,
+      ...versionFilter,
+    },
     {
       $set: {
         note,
@@ -202,10 +325,15 @@ const updateNote = async ({ roomId, userId, note, expectedVersion }) => {
 };
 
 module.exports = {
+  ROOM_LIFETIME_MS,
+  EMPTY_ROOM_GRACE_MS,
   createStudyRoom,
   listStudyRooms,
   getStudyRoom,
   joinStudyRoom,
   assertMember,
   updateNote,
+  endExpiredStudyRooms,
+  endIdleStudyRooms,
+  touchStudyRoom,
 };

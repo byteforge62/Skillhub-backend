@@ -89,11 +89,50 @@ const leaveStudyRoom = (roomId, socket) => {
   const participants = dropPresence(roomId, socket.id);
   socket.leave(room);
 
+  // The room just emptied: start its grace period now, so a refresh (which
+  // leaves and rejoins within a second) cannot close it underneath the reader.
+  if (participants.length === 0) {
+    Promise.resolve(StudyRoomService.touchStudyRoom(roomId)).catch((error) =>
+      console.error("Study room touch error:", error.message),
+    );
+  }
+
   if (io) {
     io.to(room).emit("study_room:presence", {
       roomId: String(roomId),
       participants,
     });
+  }
+};
+
+const STUDY_ROOM_SWEEP_MS = 60 * 1000;
+
+/**
+ * Closes study rooms past their two-hour limit and rooms that have been empty
+ * for the grace period, then tells anyone still watching the room that it is
+ * over. Presence is per-process, so a room with a socket here is never swept.
+ */
+const sweepStudyRooms = async () => {
+  try {
+    const ended = [
+      ...(await StudyRoomService.endExpiredStudyRooms()),
+      ...(await StudyRoomService.endIdleStudyRooms({
+        activeRoomIds: Array.from(studyPresence.keys()),
+        idleBefore: new Date(Date.now() - StudyRoomService.EMPTY_ROOM_GRACE_MS),
+      })),
+    ];
+
+    ended.forEach(({ roomId, reason }) => {
+      studyPresence.delete(String(roomId));
+
+      if (!io) return;
+
+      const room = studyRoomKey(roomId);
+      io.to(room).emit("study_room:ended", { roomId: String(roomId), reason });
+      io.in(room).socketsLeave(room);
+    });
+  } catch (error) {
+    console.error("Study room sweep error:", error.message);
   }
 };
 
@@ -119,6 +158,12 @@ const initializeSocket = (httpServer) => {
     pingTimeout: 60000,
     pingInterval: 25000
   });
+
+  // One minute is enough resolution for a two-hour limit and a two-minute
+  // empty-room grace, and `unref` keeps the timer out of process shutdown.
+  const sweepTimer = setInterval(sweepStudyRooms, STUDY_ROOM_SWEEP_MS);
+  sweepTimer.unref?.();
+  httpServer.on?.("close", () => clearInterval(sweepTimer));
 
   // JWT Authentication middleware for Socket.IO
   io.use(async (socket, next) => {
@@ -683,4 +728,5 @@ module.exports = {
   emitToCommunity,
   communityRoom,
   getIO,
+  sweepStudyRooms,
 };
