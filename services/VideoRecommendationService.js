@@ -4,13 +4,12 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 250;
 const REQUEST_TIMEOUT_MS = 4000;
 const MAX_RESULTS = 4;
+const TIER_THRESHOLD = 3;
 
 const YOUTUBE_SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const EMBED_ORIGIN = "https://www.youtube-nocookie.com";
 const YOUTUBE_WATCH_ORIGIN = "https://www.youtube.com";
 
-// Public, key-less mirrors. Tried in order; a single 4s budget each. If every
-// one fails the endpoint still returns curated links instead of throwing.
 const PIPED_INSTANCES = [
   "https://pipedapi.kavin.rocks",
   "https://pipedapi.adminforge.de",
@@ -37,23 +36,77 @@ const normalizeTags = (tags) => {
     .filter(Boolean);
 };
 
-/**
- * Query used for every upstream source. `tutorial explained` keeps results
- * instructional (not music/clips), and the YouTube API call additionally asks
- * for medium-length videos so Shorts are excluded upstream.
- */
-const buildSearchQuery = ({ course, topic, tags }) => {
-  const parts = [normalizeText(topic), normalizeText(course), ...normalizeTags(tags), "tutorial explained"]
-    .filter(Boolean)
-    .slice(0, 6);
+// Common filler/stop words stripped when extracting core technical keywords.
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from",
+  "has", "have", "how", "i", "in", "into", "is", "it", "its", "of", "on",
+  "one", "or", "part", "reason", "that", "the", "this", "to", "trust",
+  "what", "when", "where", "which", "who", "why", "with", "you", "your",
+  "intro", "introduction", "basics", "lesson", "tutorial", "explained",
+]);
 
-  return parts.join(" ").slice(0, 200);
+/**
+ * Extract meaningful technical keywords from arbitrary curriculum text by
+ * lower-casing, splitting on non-alphanumeric boundaries and dropping stop
+ * words. Deterministic, zero-token.
+ */
+const extractKeywords = (text) => {
+  const tokens = String(text || "")
+    .toLowerCase()
+    .split(/[^a-z0-9+#.]+/i)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
+
+  // De-duplicate while preserving order.
+  const seen = new Set();
+  const result = [];
+  for (const token of tokens) {
+    if (!seen.has(token)) {
+      seen.add(token);
+      result.push(token);
+    }
+  }
+  return result;
 };
 
-const buildCacheKey = ({ course, topic, tags }) =>
-  [normalizeText(course), normalizeText(topic), normalizeTags(tags).sort()]
-    .map((part) => (Array.isArray(part) ? part.join("|") : part))
-    .join("::")
+/**
+ * Build the 3 cascading query tiers. Each tier is a concrete YouTube search
+ * string. Tiers are run in order; the pipeline stops as soon as a tier (or
+ * the accumulation) yields >= TIER_THRESHOLD embeddable videos.
+ */
+const buildQueryTiers = ({ course, section, topic }) => {
+  const cleanCourse = normalizeText(course);
+  const cleanSection = normalizeText(section);
+  const cleanTopic = normalizeText(topic);
+
+  const tier1 = [cleanCourse, cleanTopic, "tutorial"].filter(Boolean).join(" ");
+  const tier2 = [cleanCourse, cleanSection, "tutorial"].filter(Boolean).join(" ");
+  const tier3 = [cleanCourse, "full tutorial walkthrough"].filter(Boolean).join(" ");
+
+  const tiers = [tier1];
+  if (tier2 && tier2 !== tier1) tiers.push(tier2);
+  if (tier3 && !tiers.includes(tier3)) tiers.push(tier3);
+
+  // Guarantee at least one tier.
+  if (tiers.length === 0) tiers.push("tutorial");
+  return tiers;
+};
+
+/**
+ * Backwards-compatible single query builder. Returns the Tier 1 query so
+ * existing callers/tests keep working.
+ */
+const buildSearchQuery = ({ course, topic, tags, section } = {}) => {
+  const tiers = buildQueryTiers({ course, section, topic });
+  const base = tiers[0] || "";
+  const tagParts = normalizeTags(tags).slice(0, 3);
+  const combined = [base, ...tagParts].filter(Boolean).join(" ").slice(0, 200);
+  return combined || base;
+};
+
+const buildCacheKey = ({ course, section, topic }) =>
+  [normalizeText(course), normalizeText(section), normalizeText(topic)]
+    .join(":")
     .toLowerCase();
 
 const searchUrlFor = (query) =>
@@ -62,8 +115,6 @@ const searchUrlFor = (query) =>
 const thumbnailFor = (videoId) =>
   `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
-// Only hashtag markers are treated as clip noise: a plain word like "short"
-// appears in legitimate titles ("short-circuit evaluation").
 const isShortOrNoise = (title) => {
   const value = String(title || "");
   return /#shorts?\b/i.test(value) || /#(tiktok|reels?)\b/i.test(value);
@@ -104,10 +155,6 @@ const fetchJson = async (url) => {
     clearTimeout(timer);
   }
 };
-
-/* ---------------------------------------------------------------
-   Sources
-   --------------------------------------------------------------- */
 
 const fetchFromYouTubeApi = async (query) => {
   const apiKey = process.env.YOUTUBE_API_KEY;
@@ -206,10 +253,6 @@ const fetchFromInvidious = async (query) => {
   return null;
 };
 
-/* ---------------------------------------------------------------
-   Curated fallback
-   --------------------------------------------------------------- */
-
 const curatedResources = (query) => [
   {
     title: "MDN Web Docs",
@@ -229,7 +272,6 @@ const curatedResources = (query) => [
 ];
 
 const finalize = (videos) => {
-  // De-duplicate and drop Shorts/clip noise before the response is cached.
   const seen = new Set();
 
   return videos
@@ -252,30 +294,11 @@ const remember = (key, entry, ttlMs = CACHE_TTL_MS) => {
   cache.set(key, { ...entry, expiresAt: Date.now() + ttlMs });
 };
 
-/* ---------------------------------------------------------------
-   Public API
-   --------------------------------------------------------------- */
-
 /**
- * Resolve recommended videos for a lesson. Caching guarantees repeated student
- * views cost zero upstream quota; every upstream failure degrades to curated
- * links, so this function never throws for provider problems.
+ * Run a single tier query across all upstream sources, returning the first
+ * non-empty list (or null). Mirrors the original source precedence.
  */
-const getRecommendedVideos = async ({ course, topic, tags } = {}) => {
-  const cleanTopic = normalizeText(topic);
-
-  if (cleanTopic.length < 2) {
-    throw new AppError("A topic is required to find videos", 400);
-  }
-
-  const query = buildSearchQuery({ course, topic: cleanTopic, tags });
-  const cacheKey = buildCacheKey({ course, topic: cleanTopic, tags });
-  const cached = cache.get(cacheKey);
-
-  if (cached && cached.expiresAt > Date.now()) {
-    return { ...cached, cached: true };
-  }
-
+const fetchTier = async (query) => {
   let videos = null;
   let source = "none";
 
@@ -291,8 +314,11 @@ const getRecommendedVideos = async ({ course, topic, tags } = {}) => {
 
   if (!videos) {
     try {
-      videos = await fetchFromPiped(query);
-      if (videos) source = "piped";
+      const fromPiped = await fetchFromPiped(query);
+      if (fromPiped) {
+        videos = fromPiped;
+        source = "piped";
+      }
     } catch {
       videos = null;
     }
@@ -300,25 +326,85 @@ const getRecommendedVideos = async ({ course, topic, tags } = {}) => {
 
   if (!videos) {
     try {
-      videos = await fetchFromInvidious(query);
-      if (videos) source = "invidious";
+      const fromInvidious = await fetchFromInvidious(query);
+      if (fromInvidious) {
+        videos = fromInvidious;
+        source = "invidious";
+      }
     } catch {
       videos = null;
     }
   }
 
+  return { videos: videos || [], source };
+};
+
+const getRecommendedVideos = async ({ course, section, topic, tags, category } = {}) => {
+  const cleanTopic = normalizeText(topic);
+
+  if (cleanTopic.length < 2) {
+    throw new AppError("A topic is required to find videos", 400);
+  }
+
+  const cleanSection = normalizeText(section);
+  const cleanCourse = normalizeText(course);
+
+  const cacheKey = buildCacheKey({ course: cleanCourse, section: cleanSection, topic: cleanTopic });
+  const cached = cache.get(cacheKey);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ...cached, cached: true };
+  }
+
+  const tiers = buildQueryTiers({ course: cleanCourse, section: cleanSection, topic: cleanTopic });
+
+  const accumulated = [];
+  const seenIds = new Set();
+  let source = "none";
+  let resolvedQuery = tiers[0] || cleanTopic;
+  let tierUsed = 0;
+
+  for (let i = 0; i < tiers.length; i++) {
+    const tierQuery = tiers[i];
+    if (!tierQuery) continue;
+
+    const { videos, source: tierSource } = await fetchTier(tierQuery);
+
+    if (videos.length > 0) {
+      source = tierSource;
+      for (const video of videos) {
+        if (video && !seenIds.has(video.videoId)) {
+          seenIds.add(video.videoId);
+          accumulated.push(video);
+        }
+      }
+    }
+
+    resolvedQuery = tierQuery;
+    tierUsed = i + 1;
+
+    const finalizedSoFar = finalize(accumulated);
+    if (finalizedSoFar.length >= TIER_THRESHOLD) {
+      break;
+    }
+  }
+
+  const finalVideos = finalize(accumulated);
+
+  // searchUrl: use the resolved tier query (or fall back to the broad course query)
+  const searchQuery = resolvedQuery || buildSearchQuery({ course: cleanCourse, topic: cleanTopic });
+
   const result = {
-    query,
-    videos: finalize(videos || []),
+    query: searchQuery,
+    videos: finalVideos,
     source,
     cached: false,
-    searchUrl: searchUrlFor(query),
+    searchUrl: searchUrlFor(searchQuery),
     documentation: curatedResources(cleanTopic),
     fetchedAt: new Date().toISOString(),
+    tier: tierUsed,
   };
 
-  // An empty fallback is cached briefly, not for 24h, so a recovered provider
-  // is picked up again quickly.
   if (result.videos.length > 0) {
     remember(cacheKey, result);
   } else {
@@ -330,7 +416,11 @@ const getRecommendedVideos = async ({ course, topic, tags } = {}) => {
 
 module.exports = {
   buildSearchQuery,
+  buildQueryTiers,
+  extractKeywords,
   buildCacheKey,
   getRecommendedVideos,
   clearVideoCache,
+  STOP_WORDS,
 };
+module.exports.STOP_WORDS = STOP_WORDS;

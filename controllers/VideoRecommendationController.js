@@ -3,11 +3,13 @@ const catchAsync = require("../utils/catchAsync");
 const ResponseHandler = require("../utils/ResponseHandler");
 
 const GetRecommendedVideos = catchAsync(async (req, res) => {
-  const { topic, course, tags } = req.validated.query;
+  const { topic, course, section, category, tags } = req.validated.query;
 
   const result = await VideoRecommendationService.getRecommendedVideos({
     course,
+    section,
     topic,
+    category,
     tags,
   });
 

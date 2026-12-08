@@ -56,7 +56,7 @@ describe("video recommendations", () => {
 
     expect(query).toContain("Event loop");
     expect(query).toContain("Node.js");
-    expect(query).toContain("tutorial explained");
+    expect(query).toContain("tutorial");
     expect(query).toContain("async");
   });
 
@@ -100,7 +100,7 @@ describe("video recommendations", () => {
 
     expect(first.cached).toBe(false);
     expect(second.cached).toBe(true);
-    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(3);
   });
 
   it("falls back to Piped when the API rejects for quota", async () => {
@@ -166,5 +166,36 @@ describe("video recommendations", () => {
     await expect(getRecommendedVideos({ topic: "" })).rejects.toMatchObject({
       statusCode: 400,
     });
+  });
+
+  it("cascades to Tier 2/3 for abstract lesson titles", async () => {
+    process.env.YOUTUBE_API_KEY = "test-key";
+    // Each upstream call yields a single non-short video so Tier 1 alone
+    // never reaches the 3-video threshold and Tier 2/3 must run.
+    global.fetch.mockResolvedValue(
+      jsonResponse({
+        items: [
+          {
+            id: { videoId: "tierVideo01" },
+            snippet: {
+              title: "Testing JavaScript You Trust walkthrough",
+              channelTitle: "Test Channel",
+              thumbnails: { high: { url: "https://i.ytimg.com/vi/tierVideo01/hqdefault.jpg" } },
+              publishedAt: "2025-01-05T10:00:00Z",
+            },
+          },
+        ],
+      }),
+    );
+
+    const result = await getRecommendedVideos({
+      course: "Testing JavaScript You Trust",
+      section: "What to assert",
+      topic: "One reason to fail",
+    });
+
+    expect(result.videos.length).toBeGreaterThan(0);
+    expect(result.tier).toBeGreaterThanOrEqual(2);
+    expect(result.searchUrl).toContain("youtube.com/results");
   });
 });
