@@ -6,7 +6,11 @@ const videoQuerySchema = z.object({
     course: z.string().trim().max(200).optional().default(""),
     section: z.string().trim().max(200).optional().default(""),
     category: z.string().trim().max(200).optional().default(""),
-    tags: z.string().trim().max(300).optional().default(""),
+    duration: z
+      .enum(["any", "short", "medium", "long"])
+      .optional()
+      .default("any"),
+    quality: z.enum(["any", "hd", "popular"]).optional().default("any"),
   }),
 });
 
