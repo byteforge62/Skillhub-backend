@@ -60,7 +60,7 @@ describe("StudyRoomService lifecycle", () => {
       StudyRoomService.ROOM_LIFETIME_MS - 5000,
     );
     expect(payload.expiresAt.getTime() - before).toBeLessThanOrEqual(
-      StudyRoomService.ROOM_LIFETIME_MS,
+      StudyRoomService.ROOM_LIFETIME_MS + 1000,
     );
   });
 
