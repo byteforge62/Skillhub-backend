@@ -108,17 +108,6 @@ const toolBlockSchema = z.object({
   }),
 });
 
-const lessonBlockSchema = z.discriminatedUnion("type", [
-  textBlockSchema,
-  codeBlockSchema,
-  imageBlockSchema,
-  videoBlockSchema,
-  calloutBlockSchema,
-  resourceBlockSchema,
-  quizBlockSchema,
-  toolBlockSchema,
-]);
-
 const VISUAL_MODES = [
   "network-flow",
   "v8-runtime",
@@ -200,6 +189,24 @@ const visualSceneSchema = z
       }
     });
   });
+
+const visualBlockSchema = z.object({
+  type: z.literal("visual"),
+  order: z.number().int().min(1),
+  data: visualSceneSchema,
+});
+
+const lessonBlockSchema = z.discriminatedUnion("type", [
+  textBlockSchema,
+  codeBlockSchema,
+  imageBlockSchema,
+  videoBlockSchema,
+  calloutBlockSchema,
+  resourceBlockSchema,
+  quizBlockSchema,
+  toolBlockSchema,
+  visualBlockSchema,
+]);
 
 const createLessonSchema = z.object({
   body: z.object({
