@@ -1,4 +1,5 @@
 const { z } = require("zod");
+const { httpUrlSchema } = require("./common.validation");
 
 const objectIdSchema = z
   .string()
@@ -75,6 +76,17 @@ const createCourseSchema = z.object({
       .max(40, "Cohort label cannot exceed 40 characters")
       .optional()
       .nullable(),
+
+    externalResources: z
+      .array(
+        z.object({
+          title: z.string().trim().min(1, "Resource title is required").max(200),
+          url: httpUrlSchema,
+        }),
+      )
+      .max(20, "A course cannot have more than 20 external resources")
+      .optional()
+      .default([]),
   }),
 });
 
@@ -149,6 +161,16 @@ const updateCourseSchema = z.object({
         .max(40, "Cohort label cannot exceed 40 characters")
         .optional()
         .nullable(),
+
+      externalResources: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1, "Resource title is required").max(200),
+            url: httpUrlSchema,
+          }),
+        )
+        .max(20, "A course cannot have more than 20 external resources")
+        .optional(),
     })
     .refine(
       (data) => Object.keys(data).length > 0,

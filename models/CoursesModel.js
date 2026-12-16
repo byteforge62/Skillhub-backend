@@ -116,6 +116,24 @@ const CourseSchema = new Schema(
     },
 
     /**
+     * External resources (links) the author attaches to the course so learners
+     * can open them directly without building lessons. Each entry is a title
+     * and an HTTP(S) URL.
+     */
+    externalResources: {
+      type: [
+        new Schema(
+          {
+            title: { type: String, trim: true, required: true, maxlength: 200 },
+            url: { type: String, trim: true, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+
+    /**
      * URL-friendly identifier. Optional so legacy rows keep working; the
      * service derives it from the title on create and backfills on read.
      */
