@@ -44,6 +44,13 @@ const RefreshTokenSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+
+    // At most one live session per account. A partial unique index on this
+    // flag stops two devices from logging in at the same moment.
+    active: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,
@@ -51,5 +58,9 @@ const RefreshTokenSchema = new mongoose.Schema(
 );
 
 RefreshTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+RefreshTokenSchema.index(
+  { userId: 1 },
+  { unique: true, partialFilterExpression: { active: true } },
+);
 
 module.exports = mongoose.model("RefreshToken", RefreshTokenSchema);

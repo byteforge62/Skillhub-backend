@@ -715,6 +715,11 @@ const emitToUser = (userId, event, data) => {
   }
 };
 
+// True while the account has a connected socket. Used by the single-device
+// login guard so a device that is actively open is never treated as idle.
+const isUserOnline = (userId) =>
+  Boolean(userId) && connectedUsers.has(String(userId));
+
 const getIO = () => {
   if (!io) {
     throw new Error("Socket.IO not initialized");
@@ -728,5 +733,6 @@ module.exports = {
   emitToCommunity,
   communityRoom,
   getIO,
+  isUserOnline,
   sweepStudyRooms,
 };

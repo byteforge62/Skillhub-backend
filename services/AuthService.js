@@ -15,9 +15,49 @@ const RedisService = require("../services/RedisService");
 const bcrypt = require("bcrypt");
 const AppError = require("../utils/AppError");
 const logger = require("../config/logger");
+const NotificationService = require("./NotificationService");
+const { isUserOnline } = require("../socket");
 
 // Wrong guesses allowed against a single stored code before it is burned.
 const MAX_EMAIL_VERIFICATION_ATTEMPTS = 5;
+
+const SINGLE_DEVICE_BLOCKED_MESSAGE =
+  "Another device is already logged in with this account. Kindly try again later.";
+const SINGLE_DEVICE_IDLE_TIMEOUT_MS = 20 * 60 * 1000;
+const LOGIN_BLOCKED_NOTIFICATION =
+  "Someone tried to sign in to your account from another device. The login was blocked because you are already signed in on this device.";
+
+const deviceInfoFrom = (req) =>
+  String(req?.headers?.["user-agent"] || "Unknown Device").slice(0, 120);
+
+const ipFrom = (req) =>
+  req?.ip ||
+  req?.headers?.["x-forwarded-for"] ||
+  req?.socket?.remoteAddress ||
+  "";
+
+const idleTimeoutMs = () => {
+  const value = Number(process.env.SINGLE_DEVICE_IDLE_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0
+    ? value
+    : SINGLE_DEVICE_IDLE_TIMEOUT_MS;
+};
+
+// A session counts as live while it is not revoked or expired and either the
+// account has an open socket or the session was used recently. This keeps a
+// closed browser from locking the owner out forever.
+const isSessionLive = (session, online, now) => {
+  if (!session || session.isRevoked) return false;
+  if (session.expiresAt && new Date(session.expiresAt).getTime() <= now.getTime()) {
+    return false;
+  }
+  if (online) return true;
+
+  const lastUsed = new Date(
+    session.lastUsedAt || session.updatedAt || session.createdAt || 0,
+  ).getTime();
+  return lastUsed >= now.getTime() - idleTimeoutMs();
+};
 
 const login = async (email, password, req) => {
   const normalizedEmail = email.trim().toLowerCase();
@@ -38,6 +78,45 @@ const login = async (email, password, req) => {
   if (!isMatch) {
     throw new AppError("Invalid Email or Password", 400);
   }
+  const now = new Date();
+  const deviceInfo = deviceInfoFrom(req);
+  const ipAddress = ipFrom(req);
+
+  // One account, one live device. Verify the password first, so a stranger
+  // cannot spam the owner with login-attempt notifications.
+  const activeSessions = await RefreshTokenModel.find({
+    userId: foundUser._id,
+    active: true,
+  }).lean();
+  const online = isUserOnline(foundUser._id);
+
+  const blockLogin = async () => {
+    try {
+      await NotificationService.createNotification({
+        userId: foundUser._id,
+        type: "login_attempt",
+        message: LOGIN_BLOCKED_NOTIFICATION,
+        data: { deviceInfo, ipAddress },
+      });
+    } catch (error) {
+      logger.error(
+        `Login-attempt notification failed for user ${foundUser._id}: ${error.message}`,
+      );
+    }
+
+    throw new AppError(SINGLE_DEVICE_BLOCKED_MESSAGE, 409);
+  };
+
+  if (activeSessions.some((session) => isSessionLive(session, online, now))) {
+    return blockLogin();
+  }
+
+  // Release abandoned session flags before the new session is written.
+  await RefreshTokenModel.updateMany(
+    { userId: foundUser._id, active: true },
+    { $set: { active: false, isRevoked: true } },
+  );
+
   const accessToken = generateAccessToken(foundUser);
   // A login creates a session row and a refresh token bound to it. The refresh
   // token is hashed before storage; the plain value only ever lives in the
@@ -56,18 +135,30 @@ const login = async (email, password, req) => {
   const hashedRefreshToken = hashRefreshToken(refreshToken);
 
   // Create Session
-  await RefreshTokenModel.create({
-    _id: sessionId,
-    userId: foundUser._id,
-    tokenHash: hashedRefreshToken,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    deviceInfo: req.headers["user-agent"] || "Unknown Device",
-    ipAddress:
-      req.ip ||
-      req.headers["x-forwarded-for"] ||
-      req.socket.remoteAddress ||
-      "",
-  });
+  try {
+    await RefreshTokenModel.create({
+      _id: sessionId,
+      userId: foundUser._id,
+      tokenHash: hashedRefreshToken,
+      active: true,
+      lastUsedAt: now,
+      expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+      deviceInfo,
+      ipAddress,
+    });
+  } catch (error) {
+    // The partial unique index rejected a second device that raced this one.
+    if (error?.code === 11000) {
+      return blockLogin();
+    }
+    throw error;
+  }
+
+  // Older sessions from before this rule (or any other leftover) stop working.
+  await RefreshTokenModel.updateMany(
+    { userId: foundUser._id, _id: { $ne: sessionId } },
+    { $set: { isRevoked: true, active: false } },
+  );
 
   return {
     accessToken,
