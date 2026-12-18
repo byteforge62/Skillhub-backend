@@ -141,6 +141,24 @@ const logout = catchAsync(async (req, res) => {
   return ResponseHandler.success(res,"Logged out successfully.",null);
 });
 
+const LogoutOtherDevices = catchAsync(async (req, res) => {
+  const refreshToken = req.cookies.refreshToken;
+  if (!refreshToken) {
+    throw new AppError("Refresh token not found.", 401);
+  }
+
+  const result = await AuthService.logoutOtherDevices(
+    refreshToken,
+    req.user.id,
+  );
+
+  return ResponseHandler.success(
+    res,
+    "Other sessions logged out successfully.",
+    result,
+  );
+});
+
 
 module.exports = {
   verifyEmail,
@@ -156,6 +174,7 @@ module.exports = {
   ChangePassword,
   refreshAccessToken,
   logout,
+  LogoutOtherDevices,
   forgotPassword,
   resetPassword,
   verifyResetOTP,

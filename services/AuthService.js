@@ -537,6 +537,36 @@ const changePassword = async (
   };
 };
 
+const logoutOtherDevices = async (refreshToken, authenticatedUserId) => {
+  let payload;
+  try {
+    payload = verifyRefreshToken(refreshToken);
+  } catch (error) {
+    throw new AppError("Invalid refresh token", 401);
+  }
+
+  const currentSession = await RefreshTokenModel.findById(payload.sessionId).select(
+    "+tokenHash",
+  );
+  if (!currentSession) {
+    throw new AppError("Session not found", 404);
+  }
+  if (String(currentSession.userId) !== String(authenticatedUserId)) {
+    throw new AppError("Unauthorized", 403);
+  }
+
+  // Remove every session except this one. The active-slot index is then free
+  // for a new device without logging this device out.
+  const result = await RefreshTokenModel.deleteMany({
+    userId: currentSession.userId,
+    _id: { $ne: currentSession._id },
+  });
+
+  return {
+    revokedCount: result?.deletedCount ?? 0,
+  };
+};
+
 module.exports = {
   MAX_EMAIL_VERIFICATION_ATTEMPTS,
   login,
@@ -546,6 +576,7 @@ module.exports = {
   resendVerificationOTP,
   refreshAccessToken,
   logout,
+  logoutOtherDevices,
   forgotPassword,
   verifyResetOTP,
   resetPassword,

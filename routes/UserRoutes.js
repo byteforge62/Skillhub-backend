@@ -65,4 +65,9 @@ route.post("/user/:userId/change-password",authMiddleware.verifyToken,UserContro
 // admin routes
 route.delete("/user/:id",authMiddleware.verifyToken,authMiddleware.isAdmin,UserController.DeleteUser)
 route.post("/logout",UserController.logout);
+route.post(
+  "/logout-other-devices",
+  authMiddleware.verifyToken,
+  UserController.LogoutOtherDevices,
+);
 module.exports = route;
