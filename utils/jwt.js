@@ -4,13 +4,16 @@ const crypto = require("crypto");
 // Access tokens carry the role so guards don't need a database round-trip on
 // every request. tokenVersion is the escape hatch: bump it on the user and all
 // tokens issued before that moment stop being honoured.
-const generateAccessToken = (user) => {
+const generateAccessToken = (user, sessionId) => {
     return jwt.sign(
       {
         id:user._id,
         email:user.email,
         role:user.role,
         tokenVersion:user.tokenVersion,
+        // Ties the token to one session row, so deleting that row ends the
+        // token at once instead of waiting for it to expire.
+        ...(sessionId ? { sessionId: String(sessionId) } : {}),
       },
       process.env.ACCESS_TOKEN_SECRET,
       {

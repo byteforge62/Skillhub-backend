@@ -4,6 +4,7 @@ const MessagesModel = require("./models/MessagesModel");
 const User = require("./models/UserModel");
 const Community = require("./models/CommunityModel");
 const { verifyAccessToken } = require("./utils/jwt");
+const RefreshTokenModel = require("./models/RefreshTokenModel");
 const StudyRoomService = require("./services/StudyRoomService");
 const { createSocketRateLimiter } = require("./utils/socketRateLimiter");
 
@@ -175,6 +176,22 @@ const initializeSocket = (httpServer) => {
       }
 
       const decoded = verifyAccessToken(token);
+      socket.sessionId = decoded.sessionId ? String(decoded.sessionId) : null;
+
+      // A socket tied to a deleted or revoked session cannot connect or
+      // reconnect, so logging out another device ends its live connection.
+      if (socket.sessionId) {
+        const session = await RefreshTokenModel.findById(socket.sessionId)
+          .select("_id userId isRevoked expiresAt")
+          .lean();
+        const expired =
+          session?.expiresAt && new Date(session.expiresAt) <= new Date();
+
+        if (!session || session.isRevoked || expired) {
+          return next(new Error("Authentication error: Session has been revoked"));
+        }
+      }
+
       socket.userId = decoded.id || decoded._id || decoded.userId;
       socket.user = await User.findById(socket.userId).select("fullname name email avatar");
       if (!socket.userId || !socket.user) {
@@ -720,6 +737,34 @@ const emitToUser = (userId, event, data) => {
 const isUserOnline = (userId) =>
   Boolean(userId) && connectedUsers.has(String(userId));
 
+// Closes every open socket of the user except sockets on the current session.
+// Sends an event first so the other device can return to the login screen at
+// once instead of waiting for its next API call.
+const disconnectOtherDeviceSockets = (userId, currentSessionId) => {
+  if (!io || !userId) return 0;
+
+  let disconnected = 0;
+
+  for (const socket of io.sockets.sockets.values()) {
+    if (String(socket.userId) !== String(userId)) continue;
+    if (!socket.sessionId) continue;
+    if (
+      currentSessionId &&
+      String(socket.sessionId) === String(currentSessionId)
+    ) {
+      continue;
+    }
+
+    socket.emit("session_revoked", {
+      message: "You were signed out from another device.",
+    });
+    socket.disconnect(true);
+    disconnected += 1;
+  }
+
+  return disconnected;
+};
+
 const getIO = () => {
   if (!io) {
     throw new Error("Socket.IO not initialized");
@@ -734,5 +779,6 @@ module.exports = {
   communityRoom,
   getIO,
   isUserOnline,
+  disconnectOtherDeviceSockets,
   sweepStudyRooms,
 };

@@ -16,7 +16,7 @@ const bcrypt = require("bcrypt");
 const AppError = require("../utils/AppError");
 const logger = require("../config/logger");
 const NotificationService = require("./NotificationService");
-const { isUserOnline } = require("../socket");
+const { isUserOnline, disconnectOtherDeviceSockets } = require("../socket");
 
 // Wrong guesses allowed against a single stored code before it is burned.
 const MAX_EMAIL_VERIFICATION_ATTEMPTS = 5;
@@ -117,12 +117,12 @@ const login = async (email, password, req) => {
     { $set: { active: false, isRevoked: true } },
   );
 
-  const accessToken = generateAccessToken(foundUser);
   // A login creates a session row and a refresh token bound to it. The refresh
   // token is hashed before storage; the plain value only ever lives in the
   // httpOnly cookie.
   // Generate Session ID
   const sessionId = new mongoose.Types.ObjectId();
+  const accessToken = generateAccessToken(foundUser, sessionId);
 
   // Generate Refresh Token
   const refreshToken = generateRefreshToken({
@@ -479,7 +479,7 @@ const refreshAccessToken = async (refreshToken) => {
   session.lastUsedAt = new Date();
   await session.save();
   // Generate New Access Token
-  const accessToken = generateAccessToken(user);
+  const accessToken = generateAccessToken(user, session._id);
 
   return {
     accessToken,
@@ -561,6 +561,10 @@ const logoutOtherDevices = async (refreshToken, authenticatedUserId) => {
     userId: currentSession.userId,
     _id: { $ne: currentSession._id },
   });
+
+  // End the revoked devices' open sockets now, before they retry. The current
+  // device keeps its socket because its session was not deleted.
+  disconnectOtherDeviceSockets?.(currentSession.userId, currentSession._id);
 
   return {
     revokedCount: result?.deletedCount ?? 0,
