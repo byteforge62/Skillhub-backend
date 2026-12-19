@@ -52,6 +52,7 @@ const liveSession = (overrides = {}) => ({
   isRevoked: false,
   expiresAt: new Date(Date.now() + 60 * 60 * 1000),
   lastUsedAt: new Date(),
+  ipAddress: "10.0.0.5",
   ...overrides,
 });
 
@@ -128,6 +129,55 @@ describe("single-device login guard", () => {
         userId: "6b0008da81edb0f9fcc25fdc",
         active: true,
       }),
+    );
+  });
+
+  it("allows a second sign-in from the same IP and replaces the old session", async () => {
+    mockActiveSessions([liveSession({ ipAddress: "127.0.0.1" })]);
+
+    const result = await AuthService.login(EMAIL, "secret", makeReq());
+
+    expect(result.accessToken).toBeTruthy();
+    expect(NotificationService.createNotification).not.toHaveBeenCalled();
+    expect(RefreshTokenModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "6b0008da81edb0f9fcc25fdc",
+        active: true,
+        ipAddress: "127.0.0.1",
+      }),
+    );
+    expect(RefreshTokenModel.updateMany).toHaveBeenCalledWith(
+      { userId: "6b0008da81edb0f9fcc25fdc", active: true },
+      { $set: { active: false, isRevoked: true } },
+    );
+  });
+
+  it("treats IPv4-mapped and localhost IPv6 forms as the same IP", async () => {
+    mockActiveSessions([
+      liveSession({ ipAddress: "::ffff:127.0.0.1" }),
+    ]);
+
+    const result = await AuthService.login(EMAIL, "secret", makeReq());
+
+    expect(result.accessToken).toBeTruthy();
+    expect(NotificationService.createNotification).not.toHaveBeenCalled();
+  });
+
+  it("uses the first proxy address when x-forwarded-for lists several IPs", async () => {
+    mockActiveSessions([liveSession({ ipAddress: "203.0.113.9" })]);
+    const req = {
+      headers: {
+        "user-agent": "Mozilla/5.0 Test Browser",
+        "x-forwarded-for": "203.0.113.9, 10.0.0.1",
+      },
+      socket: { remoteAddress: "10.0.0.1" },
+    };
+
+    const result = await AuthService.login(EMAIL, "secret", req);
+
+    expect(result.accessToken).toBeTruthy();
+    expect(RefreshTokenModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ ipAddress: "203.0.113.9" }),
     );
   });
 

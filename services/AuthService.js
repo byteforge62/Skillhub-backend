@@ -30,11 +30,30 @@ const LOGIN_BLOCKED_NOTIFICATION =
 const deviceInfoFrom = (req) =>
   String(req?.headers?.["user-agent"] || "Unknown Device").slice(0, 120);
 
+// One device is one IP address. Proxy chains add commas, IPv4-mapped IPv6
+// addresses carry a `::ffff:` prefix, and localhost arrives as `::1`.
+const normalizeIp = (value) => {
+  const first = String(value || "").split(",")[0].trim();
+  if (!first) return "";
+  if (first === "::1") return "127.0.0.1";
+  return first.startsWith("::ffff:") ? first.slice(7) : first;
+};
+
 const ipFrom = (req) =>
-  req?.ip ||
-  req?.headers?.["x-forwarded-for"] ||
-  req?.socket?.remoteAddress ||
-  "";
+  normalizeIp(
+    req?.ip ||
+      req?.headers?.["x-forwarded-for"] ||
+      req?.socket?.remoteAddress ||
+      "",
+  );
+
+// A session from the same IP counts as the same device, so signing in again
+// on that computer (or refreshing it) replaces the old session instead of
+// being blocked as another device.
+const isSameDevice = (session, ipAddress) => {
+  const sessionIp = normalizeIp(session?.ipAddress);
+  return Boolean(ipAddress) && Boolean(sessionIp) && sessionIp === ipAddress;
+};
 
 const idleTimeoutMs = () => {
   const value = Number(process.env.SINGLE_DEVICE_IDLE_TIMEOUT_MS);
@@ -107,7 +126,13 @@ const login = async (email, password, req) => {
     throw new AppError(SINGLE_DEVICE_BLOCKED_MESSAGE, 409);
   };
 
-  if (activeSessions.some((session) => isSessionLive(session, online, now))) {
+  const liveOtherDevice = activeSessions.some(
+    (session) =>
+      isSessionLive(session, online, now) &&
+      !isSameDevice(session, ipAddress),
+  );
+
+  if (liveOtherDevice) {
     return blockLogin();
   }
 
