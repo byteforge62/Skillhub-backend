@@ -53,6 +53,7 @@ const liveSession = (overrides = {}) => ({
   expiresAt: new Date(Date.now() + 60 * 60 * 1000),
   lastUsedAt: new Date(),
   ipAddress: "10.0.0.5",
+  deviceInfo: "Mozilla/5.0 Test Browser",
   ...overrides,
 });
 
@@ -150,6 +151,37 @@ describe("single-device login guard", () => {
       { userId: "6b0008da81edb0f9fcc25fdc", active: true },
       { $set: { active: false, isRevoked: true } },
     );
+  });
+
+  it("blocks a second device on the same IP when the user-agent differs", async () => {
+    mockActiveSessions([
+      liveSession({
+        ipAddress: "127.0.0.1",
+        deviceInfo: "Mozilla/5.0 Other Phone Browser",
+      }),
+    ]);
+
+    await expect(AuthService.login(EMAIL, "secret", makeReq())).rejects.toMatchObject({
+      statusCode: 409,
+      message: BLOCKED_MESSAGE,
+    });
+    expect(NotificationService.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "6b0008da81edb0f9fcc25fdc",
+        type: "login_attempt",
+      }),
+    );
+    expect(RefreshTokenModel.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks a device on the same IP when the stored session has no user-agent", async () => {
+    mockActiveSessions([liveSession({ ipAddress: "127.0.0.1", deviceInfo: "" })]);
+    const req = { headers: {}, ip: "127.0.0.1", socket: { remoteAddress: "127.0.0.1" } };
+
+    await expect(AuthService.login(EMAIL, "secret", req)).rejects.toMatchObject({
+      statusCode: 409,
+      message: BLOCKED_MESSAGE,
+    });
   });
 
   it("treats IPv4-mapped and localhost IPv6 forms as the same IP", async () => {

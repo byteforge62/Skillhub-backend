@@ -47,12 +47,15 @@ const ipFrom = (req) =>
       "",
   );
 
-// A session from the same IP counts as the same device, so signing in again
-// on that computer (or refreshing it) replaces the old session instead of
-// being blocked as another device.
-const isSameDevice = (session, ipAddress) => {
+// A session counts as the same device only when the IP address and the
+// browser (user-agent) both match. Two devices on one Wi-Fi share an IP, so
+// the user-agent check keeps the single-device rule working on shared networks.
+const isSameDevice = (session, ipAddress, deviceInfo) => {
   const sessionIp = normalizeIp(session?.ipAddress);
-  return Boolean(ipAddress) && Boolean(sessionIp) && sessionIp === ipAddress;
+  const ipMatches = Boolean(ipAddress) && Boolean(sessionIp) && sessionIp === ipAddress;
+  const deviceMatches =
+    Boolean(deviceInfo) && String(session?.deviceInfo || "").trim() === deviceInfo;
+  return ipMatches && deviceMatches;
 };
 
 const idleTimeoutMs = () => {
@@ -129,7 +132,7 @@ const login = async (email, password, req) => {
   const liveOtherDevice = activeSessions.some(
     (session) =>
       isSessionLive(session, online, now) &&
-      !isSameDevice(session, ipAddress),
+      !isSameDevice(session, ipAddress, deviceInfo),
   );
 
   if (liveOtherDevice) {
