@@ -47,14 +47,27 @@ const ipFrom = (req) =>
       "",
   );
 
+// A browser update changes only the version numbers in the user-agent, so the
+// device part of a user-agent is the text with all numbers removed. A new
+// Chrome version on the same computer keeps the same device part, while a
+// phone and a laptop on one Wi-Fi still have different parts.
+const deviceSignature = (value) =>
+  String(value || "")
+    .toLowerCase()
+    .replace(/[0-9._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
 // A session counts as the same device only when the IP address and the
-// browser (user-agent) both match. Two devices on one Wi-Fi share an IP, so
-// the user-agent check keeps the single-device rule working on shared networks.
+// device part of the user-agent both match. Two devices on one Wi-Fi share an
+// IP, so the user-agent check keeps the single-device rule working on shared
+// networks, and a browser update does not lock the owner out.
 const isSameDevice = (session, ipAddress, deviceInfo) => {
   const sessionIp = normalizeIp(session?.ipAddress);
   const ipMatches = Boolean(ipAddress) && Boolean(sessionIp) && sessionIp === ipAddress;
+  const currentDevice = deviceSignature(deviceInfo);
   const deviceMatches =
-    Boolean(deviceInfo) && String(session?.deviceInfo || "").trim() === deviceInfo;
+    Boolean(currentDevice) && deviceSignature(session?.deviceInfo) === currentDevice;
   return ipMatches && deviceMatches;
 };
 

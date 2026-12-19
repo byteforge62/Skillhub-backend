@@ -174,6 +174,82 @@ describe("single-device login guard", () => {
     expect(RefreshTokenModel.create).not.toHaveBeenCalled();
   });
 
+  it("allows the same computer after a browser update changes the user-agent version", async () => {
+    mockActiveSessions([
+      liveSession({
+        ipAddress: "127.0.0.1",
+        deviceInfo:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      }),
+    ]);
+    const req = {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+      },
+      ip: "127.0.0.1",
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+
+    const result = await AuthService.login(EMAIL, "secret", req);
+
+    expect(result.accessToken).toBeTruthy();
+    expect(NotificationService.createNotification).not.toHaveBeenCalled();
+    expect(RefreshTokenModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "6b0008da81edb0f9fcc25fdc",
+        active: true,
+        deviceInfo: req.headers["user-agent"],
+      }),
+    );
+  });
+
+  it("allows the same phone after a mobile browser update changes the user-agent version", async () => {
+    mockActiveSessions([
+      liveSession({
+        ipAddress: "127.0.0.1",
+        deviceInfo:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1",
+      }),
+    ]);
+    const req = {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1",
+      },
+      ip: "127.0.0.1",
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+
+    const result = await AuthService.login(EMAIL, "secret", req);
+
+    expect(result.accessToken).toBeTruthy();
+    expect(NotificationService.createNotification).not.toHaveBeenCalled();
+  });
+
+  it("blocks a different browser family on the same IP", async () => {
+    mockActiveSessions([
+      liveSession({
+        ipAddress: "127.0.0.1",
+        deviceInfo:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
+      }),
+    ]);
+    const req = {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      },
+      ip: "127.0.0.1",
+      socket: { remoteAddress: "127.0.0.1" },
+    };
+
+    await expect(AuthService.login(EMAIL, "secret", req)).rejects.toMatchObject({
+      statusCode: 409,
+      message: BLOCKED_MESSAGE,
+    });
+  });
+
   it("blocks a device on the same IP when the stored session has no user-agent", async () => {
     mockActiveSessions([liveSession({ ipAddress: "127.0.0.1", deviceInfo: "" })]);
     const req = { headers: {}, ip: "127.0.0.1", socket: { remoteAddress: "127.0.0.1" } };
