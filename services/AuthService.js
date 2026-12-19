@@ -27,8 +27,11 @@ const SINGLE_DEVICE_IDLE_TIMEOUT_MS = 20 * 60 * 1000;
 const LOGIN_BLOCKED_NOTIFICATION =
   "Someone tried to sign in to your account from another device. The login was blocked because you are already signed in on this device.";
 
+// Keep the whole user-agent up to a safe limit. Cutting a long user-agent in
+// the middle of its browser tokens would hide a browser change from the
+// device check.
 const deviceInfoFrom = (req) =>
-  String(req?.headers?.["user-agent"] || "Unknown Device").slice(0, 120);
+  String(req?.headers?.["user-agent"] || "Unknown Device").slice(0, 200);
 
 // One device is one IP address. Proxy chains add commas, IPv4-mapped IPv6
 // addresses carry a `::ffff:` prefix, and localhost arrives as `::1`.
