@@ -16,6 +16,7 @@ const {
   buildCourseThumbnail,
   isGeneratedThumbnail,
 } = require("../utils/courseThumbnail");
+const { findUnsplashCover } = require("./UnsplashService");
 
 const uploadsRoot = path.join(__dirname, "..", "uploads");
 const thumbnailExtensions = {
@@ -89,12 +90,19 @@ const categoryNameFor = async (categoryId) => {
   return category?.name || "";
 };
 
-/** Cover used when the author did not upload one. */
-const generatedThumbnail = async (title, categoryId) =>
-  buildCourseThumbnail({
+/**
+ * Cover used when the author did not upload one: an Unsplash photo that
+ * matches the title when a key is configured, otherwise the generated SVG.
+ */
+const generatedThumbnail = async (title, categoryId) => {
+  const unsplashCover = await findUnsplashCover(title);
+  if (unsplashCover) return unsplashCover;
+
+  return buildCourseThumbnail({
     title,
     categoryName: await categoryNameFor(categoryId),
   });
+};
 
 const s3IsConfigured = () =>
   Boolean(
