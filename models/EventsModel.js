@@ -1,4 +1,5 @@
 const mongoose = require("mongoose")
+const { EVENT_CATEGORIES } = require("../utils/eventCategories");
 const Schema = mongoose.Schema;
 const EventSchema = Schema({
     title:{
@@ -24,6 +25,15 @@ const EventSchema = Schema({
             type:Number,
             min:[1, "Event capacity must be at least 1"],
             default:null
+        },
+            /** Room kind shown as a filter chip, a pill and a calendar glyph. */
+        category:{
+            type:String,
+            enum:{
+                values:EVENT_CATEGORIES,
+                message:"Invalid event category"
+            },
+            default:"workshop"
         },
         location:{
             type:String,
@@ -51,6 +61,7 @@ const EventSchema = Schema({
 })
 
 EventSchema.index({ status: 1, date: 1 });
+EventSchema.index({ category: 1, date: 1 });
 EventSchema.index({ hostId: 1, date: 1 });
 
 module.exports = mongoose.model("Event",EventSchema)

@@ -70,11 +70,33 @@ describe("EventsService", () => {
       date: event.date,
       location: event.location,
       banner: event.banner,
+      category: "workshop",
       duration: 60,
       capacity: null,
       hostId: "64b000000000000000000001",
       status: "draft",
     });
+  });
+
+  it("filters events by category and keeps legacy rows in the default category", async () => {
+    const legacy = createEvent({ status: "published" });
+    const query = makeQuery([legacy]);
+    EventsModel.countDocuments.mockResolvedValue(1);
+    EventsModel.find.mockReturnValue(query);
+
+    const result = await EventsService.getEvents({
+      page: 1,
+      limit: 10,
+      category: "workshop",
+    });
+
+    const filter = EventsModel.find.mock.calls[0][0];
+    expect(filter.$and[2].$or).toEqual([
+      { category: "workshop" },
+      { category: { $exists: false } },
+      { category: null },
+    ]);
+    expect(result.items[0].category).toBe("workshop");
   });
 
   it("returns paginated, public, upcoming events and escapes search input", async () => {
@@ -126,7 +148,7 @@ describe("EventsService", () => {
       statusCode: 404,
     });
     expect(EventsModel.findById.mock.results[0].value.select).toHaveBeenCalledWith(
-      "title description date duration capacity location banner status hostId registeredUsers createdAt updatedAt",
+      "title description date duration capacity category location banner status hostId registeredUsers createdAt updatedAt",
     );
     await expect(EventsService.getEvent("event-1")).rejects.toMatchObject({
       statusCode: 404,

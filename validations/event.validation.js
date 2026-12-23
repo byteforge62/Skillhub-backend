@@ -1,5 +1,6 @@
 const { z } = require("zod");
 const { httpUrlSchema } = require("./common.validation");
+const { EVENT_CATEGORIES } = require("../utils/eventCategories");
 
 const objectIdSchema = z.string().regex(/^[0-9a-fA-F]{24}$/, "Invalid ID");
 const isoDateTimeSchema = z.string().datetime({ offset: true });
@@ -12,9 +13,12 @@ const eventFields = {
   banner: httpUrlSchema,
 };
 
+const categorySchema = z.enum(EVENT_CATEGORIES);
+
 const createEventSchema = z.object({
   body: z.object({
     ...eventFields,
+    category: categorySchema.optional(),
     duration: z.coerce.number().int().min(0).max(600).optional(),
     capacity: z.coerce.number().int().min(1).max(100000).optional(),
   }),
@@ -37,6 +41,7 @@ const updateEventSchema = z.object({
       date: eventFields.date.optional(),
       location: eventFields.location.optional(),
       banner: eventFields.banner.optional(),
+      category: categorySchema.optional(),
       duration: z.coerce.number().int().min(0).max(600).optional(),
       capacity: z.coerce.number().int().min(1).max(100000).optional(),
       status: z.literal("published").optional(),
@@ -52,6 +57,7 @@ const eventQuerySchema = z.object({
       page: z.coerce.number().int().min(1).default(1),
       limit: z.coerce.number().int().min(1).max(100).default(10),
       q: z.string().trim().max(100).optional(),
+      category: categorySchema.optional(),
       from: isoDateTimeSchema.optional(),
       to: isoDateTimeSchema.optional(),
     })

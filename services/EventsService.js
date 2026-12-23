@@ -4,7 +4,9 @@ const AppError = require("../utils/AppError");
 const escapeRegex = require("../utils/escapeRegex");
 
 const publicEventFields =
-  "title description date duration capacity location banner status hostId registeredUsers createdAt updatedAt";
+  "title description date duration capacity category location banner status hostId registeredUsers createdAt updatedAt";
+
+const DEFAULT_CATEGORY = "workshop";
 
 const asId = (value) => String(value?._id ?? value ?? "");
 
@@ -42,6 +44,7 @@ const shapeEvent = (event, hostById, userId) => {
 
   return {
     ...plain,
+    category: plain.category || DEFAULT_CATEGORY,
     duration: plain.duration ?? 60,
     // Backwards-compatible aliases for views that read start/end dates.
     startDate: plain.date,
@@ -90,8 +93,16 @@ const ensureCanManageEvent = (event, userId, role) => {
 };
 
 const createEvent = async (eventData, userId) => {
-  const { title, description, date, location, banner, duration, capacity } =
-    eventData;
+  const {
+    title,
+    description,
+    date,
+    location,
+    banner,
+    category,
+    duration,
+    capacity,
+  } = eventData;
 
   return EventsModel.create({
     title,
@@ -99,6 +110,7 @@ const createEvent = async (eventData, userId) => {
     date: new Date(date),
     location,
     banner,
+    category: category || DEFAULT_CATEGORY,
     duration: duration ?? 60,
     capacity: capacity ?? null,
     hostId: userId,
@@ -106,7 +118,10 @@ const createEvent = async (eventData, userId) => {
   });
 };
 
-const getEvents = async ({ page, limit, q, from, to }, userId = null) => {
+const getEvents = async (
+  { page, limit, q, category, from, to },
+  userId = null,
+) => {
   const dateFilter = {
     $gte: from ? new Date(from) : new Date(),
   };
@@ -125,6 +140,20 @@ const getEvents = async ({ page, limit, q, from, to }, userId = null) => {
       { date: dateFilter },
     ],
   };
+
+  if (category) {
+    filter.$and.push(
+      category === DEFAULT_CATEGORY
+        ? {
+            $or: [
+              { category: DEFAULT_CATEGORY },
+              { category: { $exists: false } },
+              { category: null },
+            ],
+          }
+        : { category },
+    );
+  }
 
   if (q) {
     const safeQuery = new RegExp(escapeRegex(q), "i");
@@ -158,7 +187,7 @@ const getEvents = async ({ page, limit, q, from, to }, userId = null) => {
 const getMyEvents = async (userId) => {
   return EventsModel.find({ hostId: userId })
     .select(
-      "title description date duration capacity location banner status hostId registeredUsers createdAt updatedAt",
+      "title description date duration capacity category location banner status hostId registeredUsers createdAt updatedAt",
     )
     .sort({ date: 1 });
 };
@@ -214,13 +243,23 @@ const updateEvent = async (eventId, updateData, userId, role) => {
     throw new AppError("Cancelled events cannot be updated", 400);
   }
 
-  const { title, description, date, location, banner, status, duration, capacity } =
-    updateData;
+  const {
+    title,
+    description,
+    date,
+    location,
+    banner,
+    category,
+    status,
+    duration,
+    capacity,
+  } = updateData;
   if (title !== undefined) event.title = title;
   if (description !== undefined) event.description = description;
   if (date !== undefined) event.date = new Date(date);
   if (location !== undefined) event.location = location;
   if (banner !== undefined) event.banner = banner;
+  if (category !== undefined) event.category = category;
   if (duration !== undefined) event.duration = duration;
   if (capacity !== undefined) event.capacity = capacity;
   if (status === "published") event.status = "published";
