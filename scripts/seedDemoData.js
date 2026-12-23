@@ -588,6 +588,42 @@ const events = [
     attendees: ["demo@skillhub.dev", "lena@skillhub.dev"],
   },
   {
+    title: "Ship one page: portfolio sprint",
+    description:
+      "Bring a half-built project page. We scope it down, finish the layout in the session and end with one page you can send to a hiring manager.",
+    days: 2,
+    hour: 17,
+    duration: 60,
+    capacity: 35,
+    location: "Online · live room",
+    host: "rohan@skillhub.dev",
+    attendees: ["demo@skillhub.dev", "lena@skillhub.dev"],
+  },
+  {
+    title: "Mock interview night: frontend loops",
+    description:
+      "Two rounds of live frontend interviews with feedback after each one: state reasoning, browser questions and how you talk through a trade-off.",
+    days: 6,
+    hour: 19,
+    duration: 90,
+    capacity: 24,
+    location: "Online · live room",
+    host: "sara@skillhub.dev",
+    attendees: ["demo@skillhub.dev", "kenji@skillhub.dev", "diego@skillhub.dev"],
+  },
+  {
+    title: "TypeScript types from scratch",
+    description:
+      "A hands-on study jam on generics, unions and narrowing. We type a small API client together and fix the errors as they appear.",
+    days: 15,
+    hour: 16,
+    duration: 60,
+    capacity: 40,
+    location: "Online · live room",
+    host: "kenji@skillhub.dev",
+    attendees: ["demo@skillhub.dev", "priya@skillhub.dev"],
+  },
+  {
     title: "Workspace tour: courses, tracks and progress",
     description:
       "The recorded intro session for new members. How tracks, lessons and progress fit together, with a short walk through the tools.",

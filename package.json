@@ -10,7 +10,8 @@
     "search:index": "node scripts/indexSearch.js",
     "thumbnails:backfill": "node scripts/backfillCourseThumbnails.js",
     "seed": "node scripts/seed.js",
-    "seed:demo": "node scripts/seedDemoData.js"
+    "seed:demo": "node scripts/seedDemoData.js",
+    "events:refresh": "node scripts/refreshEvents.js"
   },
   "keywords": [],
   "author": "",
