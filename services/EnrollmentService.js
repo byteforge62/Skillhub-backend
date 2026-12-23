@@ -3,6 +3,7 @@ const CourseModel = require("../models/CoursesModel");
 const LessonModel = require("../models/LessonModel");
 const CourseSectionModel = require("../models/CourseSectionModel");
 const LessonNoteModel = require("../models/LessonNoteModel");
+const { recordActivityDay } = require("./StreakService");
 const AppError = require("../utils/AppError");
 
 const verifyCourseForEnrollment = async (courseId) => {
@@ -320,6 +321,10 @@ const completeLesson = async (enrollmentId,lessonId,userId) => {
   }
 
   await enrollment.save();
+
+  // Finishing a lesson counts as a learning day for the dashboard streak.
+  recordActivityDay(userId).catch(() => {});
+
   const [decorated] = await decorateEnrollments([enrollment]);
   return decorated;
 };

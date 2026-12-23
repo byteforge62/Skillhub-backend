@@ -16,6 +16,7 @@ const bcrypt = require("bcrypt");
 const AppError = require("../utils/AppError");
 const logger = require("../config/logger");
 const NotificationService = require("./NotificationService");
+const { recordActivityDay } = require("./StreakService");
 const { isUserOnline, disconnectOtherDeviceSockets } = require("../socket");
 
 // Wrong guesses allowed against a single stored code before it is burned.
@@ -203,6 +204,16 @@ const login = async (email, password, req) => {
     { userId: foundUser._id, _id: { $ne: sessionId } },
     { $set: { isRevoked: true, active: false } },
   );
+
+  // The sign-in day feeds the dashboard streak dots. A tracking failure must
+  // never block a valid login.
+  try {
+    await recordActivityDay(foundUser._id, now);
+  } catch (error) {
+    logger.error(
+      `Streak tracking failed for user ${foundUser._id}: ${error.message}`,
+    );
+  }
 
   return {
     accessToken,

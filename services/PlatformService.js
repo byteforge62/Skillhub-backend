@@ -4,6 +4,7 @@ const EnrollmentModel = require("../models/EnrollmentModel");
 const EventModel = require("../models/EventsModel");
 const NewsletterModel = require("../models/NewsletterSubscriptionModel");
 const UserModel = require("../models/UserModel");
+const { computeStreak } = require("./StreakService");
 const AppError = require("../utils/AppError");
 
 /**
@@ -135,7 +136,7 @@ const modulesFor = async (course, percentComplete, currentModuleIndex) => {
  */
 const getLearnerSummary = async (userId) => {
   const user = await UserModel.findById(userId)
-    .select("fullname streakDays activeCourseProgress sprintTasks")
+    .select("fullname streakDays activityDays activeCourseProgress sprintTasks")
     .lean();
 
   if (!user) {
@@ -202,8 +203,17 @@ const getLearnerSummary = async (userId) => {
     };
   }
 
+  const activityDays = (user.activityDays || [])
+    .map((moment) => new Date(moment))
+    .filter((moment) => !Number.isNaN(moment.getTime()))
+    .map((moment) => moment.toISOString());
+
   return {
-    streakDays: Number(user.streakDays) || 1,
+    // Tracked sign-ins and lessons win over the older stored snapshot.
+    streakDays: activityDays.length
+      ? computeStreak(activityDays)
+      : Number(user.streakDays) || 0,
+    activityDays,
     sprintTasks: (user.sprintTasks || []).map((task) => ({
       text: task.text,
       completed: Boolean(task.completed),

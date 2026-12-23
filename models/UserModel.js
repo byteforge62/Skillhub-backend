@@ -69,6 +69,15 @@ const UserSchema = Schema(
     },
 
     /**
+     * Recent sign-in and lesson-complete moments. The dashboard turns these
+     * timestamps into the week's active days and the current streak.
+     */
+    activityDays: {
+      type: [Date],
+      default: [],
+    },
+
+    /**
      * Snapshot of the track the learner is currently working through. The
      * dashboard derives a live value from Enrollment when this is empty, so
      * older accounts need no migration.
