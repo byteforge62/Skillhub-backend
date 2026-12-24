@@ -27,6 +27,10 @@ const CATALOGUE_MAX_BYTES = 400 * 1024;
 const DETAIL_MAX_BYTES = 768 * 1024;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_DETAIL_CACHE = 40;
+// Resolved answers include the web search fallback and course matches, so they
+// get a shorter life than the roadmap itself.
+const RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000;
+const MAX_RESOLVE_CACHE = 100;
 const MIN_MATCH_SCORE = 30;
 const MAX_MATCHES = 6;
 const MAX_COURSES = 4;
@@ -139,12 +143,41 @@ const cache = {
   catalogue: null,
   catalogueAt: 0,
   details: new Map(),
+  resolves: new Map(),
 };
 
 const clearRoadmapCache = () => {
   cache.catalogue = null;
   cache.catalogueAt = 0;
   cache.details.clear();
+  cache.resolves.clear();
+};
+
+const resolveCacheKey = ({ topic, courseId, slug }) =>
+  JSON.stringify([
+    slug ? `slug:${slug}` : `topic:${String(topic || "").toLowerCase()}`,
+    courseId ? `course:${String(courseId)}` : "",
+  ]);
+
+const readResolveCache = (key) => {
+  const entry = cache.resolves.get(key);
+
+  if (!entry) return null;
+  if (Date.now() - entry.at >= RESOLVE_CACHE_TTL_MS) {
+    cache.resolves.delete(key);
+    return null;
+  }
+
+  return entry.value;
+};
+
+const writeResolveCache = (key, value) => {
+  cache.resolves.set(key, { at: Date.now(), value });
+
+  while (cache.resolves.size > MAX_RESOLVE_CACHE) {
+    const oldest = cache.resolves.keys().next().value;
+    cache.resolves.delete(oldest);
+  }
 };
 
 const cleanTopicText = (value) =>
@@ -596,6 +629,15 @@ const resolveRoadmap = async ({ topic, courseId, slug } = {}) => {
     throw new AppError("Type a topic or pick a course to find a roadmap", 400);
   }
 
+  const cacheKey = resolveCacheKey({
+    topic: cleanTopic,
+    courseId,
+    slug: cleanSlug,
+  });
+  const cached = readResolveCache(cacheKey);
+
+  if (cached) return cached;
+
   let course = null;
   let queryText = cleanTopic;
   let queryLabel = cleanTopic;
@@ -663,7 +705,7 @@ const resolveRoadmap = async ({ topic, courseId, slug } = {}) => {
     roadmap || !queryLabel ? Promise.resolve([]) : searchReading(queryLabel),
   ]);
 
-  return {
+  const result = {
     kind: course ? "course" : "topic",
     query: queryLabel || roadmap?.title || titleCaseSlug(cleanSlug),
     course,
@@ -681,6 +723,10 @@ const resolveRoadmap = async ({ topic, courseId, slug } = {}) => {
           })),
         },
   };
+
+  writeResolveCache(cacheKey, result);
+
+  return result;
 };
 
 module.exports = {
