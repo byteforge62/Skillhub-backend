@@ -189,6 +189,7 @@ describe("RoadmapService", () => {
       type: "skill",
       typeLabel: "Skill",
       url: "https://roadmap.sh/react",
+      thumbnailUrl: "https://roadmap.sh/roadmaps/react.png",
     });
     expect(react.description).toContain(String(new Date().getFullYear()));
     expect(react.description).not.toContain("@currentYear@");

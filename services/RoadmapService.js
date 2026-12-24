@@ -304,6 +304,7 @@ const shapeSummary = (entry) => {
     type,
     typeLabel: TYPE_LABELS[type],
     url: `${SOURCE_URL}/${slug}`,
+    thumbnailUrl: `${SOURCE_URL}/roadmaps/${slug}.png`,
   };
 };
 
