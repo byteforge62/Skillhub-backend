@@ -592,32 +592,60 @@ const changePassword = async (
   };
 };
 
-const logoutOtherDevices = async (refreshToken, authenticatedUserId) => {
-  let payload;
+// The verified access token names this device's session. The refresh cookie is
+// only a fallback for older access tokens that carry no session id.
+const resolveCurrentSessionId = (sessionId, refreshToken) => {
+  if (sessionId) return String(sessionId);
+  if (!refreshToken) return null;
+
   try {
-    payload = verifyRefreshToken(refreshToken);
+    const payload = verifyRefreshToken(refreshToken);
+    return payload.sessionId ? String(payload.sessionId) : null;
   } catch (error) {
-    throw new AppError("Invalid refresh token", 401);
+    return null;
+  }
+};
+
+const logoutOtherDevices = async ({ userId, sessionId, refreshToken } = {}) => {
+  const currentSessionId = resolveCurrentSessionId(sessionId, refreshToken);
+
+  if (!currentSessionId || !mongoose.Types.ObjectId.isValid(currentSessionId)) {
+    throw new AppError(
+      "Could not find your session. Sign in again, then try once more.",
+      400,
+    );
   }
 
-  const currentSession = await RefreshTokenModel.findById(payload.sessionId).select(
-    "+tokenHash",
+  const currentSession = await RefreshTokenModel.findById(currentSessionId).select(
+    "userId active isRevoked",
   );
   if (!currentSession) {
     throw new AppError("Session not found", 404);
   }
-  if (String(currentSession.userId) !== String(authenticatedUserId)) {
+  if (currentSession.isRevoked) {
+    throw new AppError("Session has been revoked", 401);
+  }
+  if (String(currentSession.userId) !== String(userId)) {
     throw new AppError("Unauthorized", 403);
   }
 
-  // Remove every session except this one. The active-slot index is then free
-  // for a new device without logging this device out.
+  // Remove every session except this one. This device keeps its access token,
+  // its refresh cookie and its socket.
   const result = await RefreshTokenModel.deleteMany({
     userId: currentSession.userId,
     _id: { $ne: currentSession._id },
   });
 
-  // End the revoked devices' open sockets now, before they retry. The current
+  // This device is now the only session, so it holds the active slot and a new
+  // device can sign in as soon as this device ends its session.
+  if (!currentSession.active) {
+    await RefreshTokenModel.updateOne(
+      { _id: currentSession._id },
+      { $set: { active: true } },
+    );
+  }
+
+  // End the other devices' open sockets now, before they retry. The current
   // device keeps its socket because its session was not deleted.
   disconnectOtherDeviceSockets?.(currentSession.userId, currentSession._id);
 

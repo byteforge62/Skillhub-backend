@@ -142,21 +142,21 @@ const logout = catchAsync(async (req, res) => {
 });
 
 const LogoutOtherDevices = catchAsync(async (req, res) => {
-  const refreshToken = req.cookies.refreshToken;
-  if (!refreshToken) {
-    throw new AppError("Refresh token not found.", 401);
-  }
+  // The access token names this device's session, so this works even when the
+  // browser sends no refresh cookie.
+  const result = await AuthService.logoutOtherDevices({
+    userId: req.user.id,
+    sessionId: req.user.sessionId || null,
+    refreshToken: req.cookies?.refreshToken || null,
+  });
 
-  const result = await AuthService.logoutOtherDevices(
-    refreshToken,
-    req.user.id,
-  );
+  const count = result?.revokedCount ?? 0;
+  const message =
+    count > 0
+      ? `Signed out ${count} other session${count === 1 ? "" : "s"}. This device stays signed in.`
+      : "No other devices were signed in. This device stays signed in.";
 
-  return ResponseHandler.success(
-    res,
-    "Other sessions logged out successfully.",
-    result,
-  );
+  return ResponseHandler.success(res, message, result);
 });
 
 

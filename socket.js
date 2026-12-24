@@ -721,7 +721,23 @@ const initializeSocket = (httpServer) => {
 
     socket.on("disconnect", (reason) => {
       console.log(`❌ User disconnected: ${socket.userId} (Reason: ${reason})`);
-      connectedUsers.delete(socket.userId.toString());
+      const userId = socket.userId.toString();
+      if (connectedUsers.get(userId) === socket.id) {
+        // Another socket of the same account may still be open (for example
+        // this device after another device was signed out). Keep the account
+        // marked online while at least one socket remains.
+        const remaining = [...io.sockets.sockets.values()].find(
+          (other) =>
+            other.id !== socket.id &&
+            other.userId &&
+            other.userId.toString() === userId,
+        );
+        if (remaining) {
+          connectedUsers.set(userId, remaining.id);
+        } else {
+          connectedUsers.delete(userId);
+        }
+      }
       socket.broadcast.emit("user_offline", { userId: socket.userId });
     });
   });
