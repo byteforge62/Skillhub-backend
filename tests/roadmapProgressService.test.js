@@ -53,9 +53,50 @@ describe("RoadmapProgressService", () => {
     expect(result).toEqual({ slug: "react", stepIds: ["n-jsx"] });
   });
 
-  it("rejects a bad slug and a non-list step payload", async () => {
+  it("keeps starter path marks under a starter: key", async () => {
+    RoadmapProgressModel.findOneAndUpdate.mockResolvedValue({
+      stepIds: ["https://example.com/a"],
+    });
+
+    const saved = await RoadmapProgressService.saveProgress(
+      USER_ID,
+      "starter:machine-learning",
+      ["https://example.com/a"],
+    );
+
+    expect(saved).toEqual({
+      slug: "starter:machine-learning",
+      stepIds: ["https://example.com/a"],
+    });
+    expect(RoadmapProgressModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { userId: expect.anything(), roadmapSlug: "starter:machine-learning" },
+      { $set: { stepIds: ["https://example.com/a"] } },
+      { new: true, upsert: true, setDefaultsOnInsert: true },
+    );
+
+    RoadmapProgressModel.findOne.mockResolvedValue({
+      stepIds: ["https://example.com/a"],
+    });
+
+    await expect(
+      RoadmapProgressService.getProgress(USER_ID, "starter:machine-learning"),
+    ).resolves.toEqual({
+      slug: "starter:machine-learning",
+      stepIds: ["https://example.com/a"],
+    });
+  });
+
+  it("rejects a bad slug, a bad starter key and a non-list step payload", async () => {
     await expect(
       RoadmapProgressService.getProgress(USER_ID, "Bad Name!"),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(
+      RoadmapProgressService.getProgress(USER_ID, "starter:"),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    await expect(
+      RoadmapProgressService.getProgress(USER_ID, "starter:Bad Key!"),
     ).rejects.toMatchObject({ statusCode: 400 });
 
     await expect(

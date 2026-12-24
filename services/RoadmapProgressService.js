@@ -3,13 +3,21 @@ const RoadmapProgressModel = require("../models/RoadmapProgressModel");
 const AppError = require("../utils/AppError");
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
+// Starter keys start with "starter:". The colon is not allowed in roadmap.sh
+// slugs, so a starter key can never clash with a roadmap key.
+const STARTER_KEY_PATTERN = /^starter:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_KEY_LENGTH = 64;
 const MAX_STEP_IDS = 600;
 const MAX_STEP_ID_LENGTH = 120;
 
 const cleanSlug = (slug) => {
   const value = String(slug ?? "").trim().toLowerCase();
 
-  if (!SLUG_PATTERN.test(value)) {
+  if (value.length > MAX_KEY_LENGTH) {
+    throw new AppError("Invalid roadmap name", 400);
+  }
+
+  if (!SLUG_PATTERN.test(value) && !STARTER_KEY_PATTERN.test(value)) {
     throw new AppError("Invalid roadmap name", 400);
   }
 
