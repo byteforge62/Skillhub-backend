@@ -304,7 +304,6 @@ const shapeSummary = (entry) => {
     type,
     typeLabel: TYPE_LABELS[type],
     url: `${SOURCE_URL}/${slug}`,
-    thumbnailUrl: `${SOURCE_URL}/roadmaps/${slug}.png`,
   };
 };
 
@@ -522,6 +521,101 @@ const shapeSteps = (raw) => {
   }));
 };
 
+/** Node types the graph view draws. Decorative title, legend and button
+ * nodes are skipped because the page shows that content in its own header. */
+const GRAPH_NODE_TYPES = new Set([
+  "topic",
+  "subtopic",
+  "label",
+  "section",
+  "horizontal",
+  "vertical",
+  "paragraph",
+]);
+
+const GRAPH_DEFAULT_SIZE = {
+  topic: { width: 180, height: 49 },
+  subtopic: { width: 140, height: 44 },
+  label: { width: 130, height: 32 },
+  section: { width: 300, height: 180 },
+  paragraph: { width: 300, height: 60 },
+  horizontal: { width: 120, height: 20 },
+  vertical: { width: 20, height: 60 },
+};
+
+const finiteOrNull = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
+/**
+ * Draw-ready layout of a roadmap.sh graph: nodes keep their canvas positions
+ * and sizes, and edges keep the handle sides that show where lines attach.
+ * This lets the page draw the roadmap like roadmap.sh does, not as a list.
+ */
+const shapeGraph = (raw) => {
+  const rawNodes = Array.isArray(raw?.nodes) ? raw.nodes : [];
+  const rawEdges = Array.isArray(raw?.edges) ? raw.edges : [];
+  const nodes = [];
+
+  rawNodes.forEach((node) => {
+    const type = node?.type;
+    if (!GRAPH_NODE_TYPES.has(type)) return;
+
+    const label = cleanText(node?.data?.label);
+    const needsLabel = type !== "section" && type !== "horizontal" && type !== "vertical";
+    if (needsLabel && !label) return;
+
+    const point = node?.positionAbsolute || node?.position || {};
+    const x = finiteOrNull(point.x);
+    const y = finiteOrNull(point.y);
+    if (x === null || y === null) return;
+
+    const fallback = GRAPH_DEFAULT_SIZE[type];
+    const width =
+      finiteOrNull(node?.measured?.width) ??
+      finiteOrNull(node?.width) ??
+      finiteOrNull(node?.style?.width) ??
+      fallback.width;
+    const height =
+      finiteOrNull(node?.measured?.height) ??
+      finiteOrNull(node?.height) ??
+      finiteOrNull(node?.style?.height) ??
+      fallback.height;
+
+    nodes.push({
+      id: String(node.id || `${type}-${nodes.length}`),
+      kind: type,
+      label,
+      legend: cleanText(node?.data?.legend?.label, 60) || null,
+      x,
+      y,
+      width,
+      height,
+    });
+  });
+
+  const ids = new Set(nodes.map((node) => node.id));
+  const edges = rawEdges
+    .filter(
+      (edge) =>
+        edge && ids.has(String(edge.source)) && ids.has(String(edge.target)),
+    )
+    .map((edge, index) => ({
+      id: String(edge.id || `edge-${index}`),
+      source: String(edge.source),
+      target: String(edge.target),
+      sourceHandle: edge.sourceHandle ? String(edge.sourceHandle) : null,
+      targetHandle: edge.targetHandle ? String(edge.targetHandle) : null,
+      dashed:
+        edge.data?.edgeStyle === "dashed" ||
+        (Boolean(edge.style?.strokeDasharray) &&
+          String(edge.style.strokeDasharray) !== "0"),
+    }));
+
+  return { nodes, edges };
+};
+
 const rememberDetail = (slug, value) => {
   cache.details.set(slug, { at: Date.now(), value });
 
@@ -594,6 +688,7 @@ const getExternalRoadmap = async (rawSlug, { catalogue } = {}) => {
       .filter((step) => step.kind === "topic")
       .map((step) => step.label),
     steps,
+    graph: shapeGraph(raw),
     related,
   };
 

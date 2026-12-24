@@ -189,8 +189,8 @@ describe("RoadmapService", () => {
       type: "skill",
       typeLabel: "Skill",
       url: "https://roadmap.sh/react",
-      thumbnailUrl: "https://roadmap.sh/roadmaps/react.png",
     });
+    expect(react).not.toHaveProperty("thumbnailUrl");
     expect(react.description).toContain(String(new Date().getFullYear()));
     expect(react.description).not.toContain("@currentYear@");
   });
@@ -244,6 +244,60 @@ describe("RoadmapService", () => {
         slug: "javascript",
         title: "JavaScript",
         url: "https://roadmap.sh/javascript",
+      },
+    ]);
+  });
+
+  it("keeps the roadmap.sh graph layout with node positions and edges", async () => {
+    const roadmap = await RoadmapService.getExternalRoadmap("react");
+
+    const node = (label) =>
+      roadmap.graph.nodes.find((entry) => entry.label === label);
+
+    expect(roadmap.graph.nodes.map((entry) => entry.label)).toEqual([
+      "Vite",
+      "CLI Tools",
+      "Components",
+      "JSX",
+      "Props vs State",
+      "Component Basics",
+      "useState",
+      "vertical node",
+      "",
+    ]);
+    expect(node("CLI Tools")).toMatchObject({
+      id: "n-cli",
+      kind: "topic",
+      x: -93,
+      y: 115,
+      width: 180,
+      height: 49,
+    });
+    expect(node("Vite").legend).toBe("Personal Recommendation");
+    expect(roadmap.graph.nodes.some((entry) => entry.id === "n-empty")).toBe(
+      false,
+    );
+    expect(node("vertical node")).toMatchObject({
+      kind: "vertical",
+      x: 0,
+      y: 0,
+    });
+    expect(roadmap.graph.edges).toEqual([
+      {
+        id: "e-cli-vite",
+        source: "n-cli",
+        target: "n-vite",
+        sourceHandle: null,
+        targetHandle: null,
+        dashed: false,
+      },
+      {
+        id: "e-components-jsx",
+        source: "n-components",
+        target: "n-jsx",
+        sourceHandle: null,
+        targetHandle: null,
+        dashed: false,
       },
     ]);
   });
