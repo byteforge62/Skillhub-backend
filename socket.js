@@ -106,7 +106,11 @@ const leaveStudyRoom = (roomId, socket) => {
   }
 };
 
-const STUDY_ROOM_SWEEP_MS = 60 * 1000;
+// How often the sweep looks for rooms to close. STUDY_ROOM_SWEEP_MS changes it.
+const STUDY_ROOM_SWEEP_MS = positiveNumber(
+  process.env.STUDY_ROOM_SWEEP_MS,
+  60 * 1000,
+);
 
 /**
  * Closes study rooms past their two-hour limit and rooms that have been empty

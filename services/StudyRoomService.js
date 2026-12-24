@@ -12,10 +12,27 @@ const AppError = require("../utils/AppError");
 const MAX_MEMBERS = 5;
 const NOTE_LIMIT = 20000;
 
-/** A room closes two hours after it was created, whatever it holds. */
-const ROOM_LIFETIME_MS = 2 * 60 * 60 * 1000;
-/** A room that stays empty this long after the last learner leaves is closed. */
-const EMPTY_ROOM_GRACE_MS = 2 * 60 * 1000;
+const positiveNumber = (value, fallback) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : fallback;
+};
+
+/**
+ * A room closes once this long after it was created, whatever it holds.
+ * The default is two hours; STUDY_ROOM_LIFETIME_MS changes the limit.
+ */
+const ROOM_LIFETIME_MS = positiveNumber(
+  process.env.STUDY_ROOM_LIFETIME_MS,
+  2 * 60 * 60 * 1000,
+);
+/**
+ * A room that stays empty this long after the last learner leaves is closed.
+ * The default is two minutes; STUDY_ROOM_EMPTY_GRACE_MS changes the grace.
+ */
+const EMPTY_ROOM_GRACE_MS = positiveNumber(
+  process.env.STUDY_ROOM_EMPTY_GRACE_MS,
+  2 * 60 * 1000,
+);
 
 const idOf = (value) => String(value?._id ?? value);
 
