@@ -438,6 +438,31 @@ describe("RoadmapService", () => {
     });
   });
 
+  it("caches a resolved topic so roadmap.sh and the web search run once", async () => {
+    LessonSourceService.searchSources.mockResolvedValue({
+      query: "Guitar",
+      provider: "wikipedia",
+      results: [
+        {
+          title: "Guitar",
+          url: "https://en.wikipedia.org/wiki/Guitar",
+          siteName: "Wikipedia",
+          snippet: "The guitar is a stringed musical instrument.",
+        },
+      ],
+    });
+
+    const first = await RoadmapService.resolveRoadmap({ topic: "Guitar" });
+    const second = await RoadmapService.resolveRoadmap({ topic: "Guitar" });
+
+    const roadmapCalls = safeFetch.mock.calls.filter(([url]) =>
+      url.includes("roadmap.sh"),
+    );
+    expect(roadmapCalls).toHaveLength(1);
+    expect(LessonSourceService.searchSources).toHaveBeenCalledTimes(1);
+    expect(second).toBe(first);
+  });
+
   it("returns a roadmap directly when a slug is given", async () => {
     const result = await RoadmapService.resolveRoadmap({ slug: "react" });
 
