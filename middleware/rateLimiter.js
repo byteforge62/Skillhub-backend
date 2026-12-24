@@ -104,6 +104,19 @@ const contentLimiter = rateLimit({
     },
 });
 
+// External roadmap lookups call roadmap.sh and may fall back to a web search,
+// so each client gets a small budget per window.
+const externalRoadmapLimiter = rateLimit({
+    windowMs: 10 * 60 * 1000,
+    max: Number(process.env.ROADMAP_RATE_LIMIT_MAX) || 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: "Too many roadmap lookups. Please try again in a few minutes.",
+    },
+});
+
 module.exports = {
     loginLimiter,
     registerLimiter,
@@ -113,5 +126,6 @@ module.exports = {
     resetPasswordLimiter,
     linkMetadataLimiter,
     aiLimiter,
-    contentLimiter
+    contentLimiter,
+    externalRoadmapLimiter
 };
