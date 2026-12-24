@@ -36,7 +36,7 @@
 | **Community** | Community creation & management, posts with likes/comments, and social feeds |
 | **Social Features** | Friend requests, public profiles, leaderboard with points & achievements |
 | **Notifications** | Event-driven notification system via Node.js EventEmitter |
-| **Progress Tracking** | Enrollment tracking, course progress, certificate generation |
+| **Progress Tracking** | Enrollment tracking, course progress, certificate generation, and external roadmap progress sync (browser + account) |
 | **Admin Dashboard** | User management, analytics, reports, admin logs, and content moderation |
 | **File Uploads** | Multer-based file handling with persistent Docker volumes |
 | **Health Monitoring** | Built-in `/health` endpoint with Docker HEALTHCHECK |
@@ -258,6 +258,15 @@ curl http://localhost:8000/health
 | `PUT` | `/progress/:courseId` | Update lesson progress | ✅ |
 | `GET` | `/api/quizzes/:courseId` | Get course quizzes | ✅ |
 | `POST` | `/api/quizzes/submit` | Submit quiz answers | ✅ |
+
+### External Roadmaps
+
+| Method | Endpoint | Description | Auth |
+|--------|----------|-------------|------|
+| `GET` | `/roadmaps/external` | roadmap.sh catalogue (cached 6 hours; rate limited) | ❌ |
+| `GET` | `/roadmaps/external/resolve` | Resolve a topic, course or slug to a roadmap or starter path (rate limited) | ❌ |
+| `GET` | `/roadmaps/external/progress/:key` | Read saved step marks for a roadmap slug or `starter:<topic>` key | ✅ |
+| `PUT` | `/roadmaps/external/progress/:key` | Replace saved step marks (`{ stepIds }`, max 600) | ✅ |
 
 ### Messaging (REST)
 
