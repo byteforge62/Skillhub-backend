@@ -387,17 +387,53 @@ const rankRoadmaps = (catalogue, weights) =>
     );
 
 const STEP_KINDS = { stage: 0, topic: 1, subtopic: 2 };
+const SECTION_MARGIN = 30;
+
+/** Box in the same coordinate space the roadmap.sh canvas uses. */
+const nodeBox = (node) => {
+  const x = Number(node?.positionAbsolute?.x ?? node?.position?.x);
+  const y = Number(node?.positionAbsolute?.y ?? node?.position?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+
+  const width = Number(node?.width ?? node?.style?.width ?? 0);
+  const height = Number(node?.height ?? node?.style?.height ?? 0);
+
+  return {
+    x,
+    y,
+    width: Number.isFinite(width) ? width : 0,
+    height: Number.isFinite(height) ? height : 0,
+  };
+};
+
+const boxContains = (box, point, margin) =>
+  box &&
+  point &&
+  point.x >= box.x - margin &&
+  point.x <= box.x + box.width + margin &&
+  point.y >= box.y - margin &&
+  point.y <= box.y + box.height + margin;
 
 /**
  * The roadmap.sh graph stores layout positions rather than a numbered list.
  * Topics, subtopics and stage labels are read top-to-bottom in rows, so the
  * ordered steps follow how the roadmap is drawn. Nodes in the same row put
  * the stage label first, then the topic, then its subtopics left to right.
+ *
+ * Subtopics get a parentId only when the drawing links them clearly: a direct
+ * edge from a topic, or a section box that holds exactly one topic. Position
+ * alone is not trusted, because a subtopic row can sit above its topic.
  */
-const shapeSteps = (nodes) => {
+const shapeSteps = (raw) => {
+  const nodes = Array.isArray(raw?.nodes) ? raw.nodes : [];
+  const edges = Array.isArray(raw?.edges) ? raw.edges : [];
   const items = [];
+  const topicIds = new Set();
+  const topicBoxes = [];
+  const subtopicBoxes = new Map();
+  const sectionBoxes = [];
 
-  (Array.isArray(nodes) ? nodes : []).forEach((node) => {
+  nodes.forEach((node) => {
     const type = node?.type;
     if (type !== "topic" && type !== "subtopic" && type !== "label") return;
 
@@ -406,16 +442,62 @@ const shapeSteps = (nodes) => {
 
     const y = Number(node?.position?.y);
     const x = Number(node?.position?.x);
+    const id = String(node.id || `${type}-${items.length}`);
+    const box = nodeBox(node);
 
     items.push({
-      id: String(node.id || `${type}-${items.length}`),
+      id,
       kind: type === "label" ? "stage" : type,
       label,
       legend: cleanText(node?.data?.legend?.label, 60) || null,
       y: Number.isFinite(y) ? y : 0,
       x: Number.isFinite(x) ? x : 0,
     });
+
+    if (type === "topic") {
+      topicIds.add(id);
+      if (box) topicBoxes.push({ id, box });
+    } else if (type === "subtopic" && box) {
+      subtopicBoxes.set(id, box);
+    }
   });
+
+  nodes.forEach((node) => {
+    if (node?.type !== "section") return;
+    const box = nodeBox(node);
+    if (box) sectionBoxes.push(box);
+  });
+
+  // Clear links a subtopic to its topic. Conflicting links count as unclear.
+  const parentOptions = new Map();
+  const addParent = (subtopicId, topicId) => {
+    if (!topicIds.has(topicId)) return;
+    if (!parentOptions.has(subtopicId)) parentOptions.set(subtopicId, new Set());
+    parentOptions.get(subtopicId).add(topicId);
+  };
+
+  edges.forEach((edge) => {
+    if (!edge || !topicIds.has(String(edge.source))) return;
+    const target = String(edge.target);
+    if (!subtopicBoxes.has(target)) return;
+    addParent(target, String(edge.source));
+  });
+
+  subtopicBoxes.forEach((box, subtopicId) => {
+    sectionBoxes.forEach((section) => {
+      if (!boxContains(section, box, SECTION_MARGIN)) return;
+      const inside = topicBoxes.filter(({ box: topicBox }) =>
+        boxContains(section, topicBox, SECTION_MARGIN),
+      );
+      if (inside.length === 1) addParent(subtopicId, inside[0].id);
+    });
+  });
+
+  const parentOf = (subtopicId) => {
+    const options = parentOptions.get(subtopicId);
+    if (!options || options.size !== 1) return null;
+    return [...options][0];
+  };
 
   items.sort((left, right) => {
     const rowLeft = Math.round(left.y / 30);
@@ -435,6 +517,7 @@ const shapeSteps = (nodes) => {
     kind: item.kind,
     label: item.label,
     legend: item.legend,
+    parentId: item.kind === "subtopic" ? parentOf(item.id) : null,
   }));
 };
 
@@ -464,7 +547,7 @@ const getExternalRoadmap = async (rawSlug, { catalogue } = {}) => {
     throw new AppError("roadmap.sh returned an unreadable roadmap", 502);
   }
 
-  const steps = shapeSteps(raw.nodes);
+  const steps = shapeSteps(raw);
 
   if (steps.length === 0) {
     throw new AppError("That roadmap has no topics to show yet", 404);

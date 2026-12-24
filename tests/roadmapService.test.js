@@ -126,8 +126,19 @@ const REACT_DETAIL = {
     { id: "n-state", type: "subtopic", position: { x: 285, y: 604 }, data: { label: "useState", legend: { label: "Personal Recommendation" } } },
     { id: "n-edge", type: "vertical", position: { x: 0, y: 0 }, data: { label: "vertical node" } },
     { id: "n-empty", type: "topic", position: { x: 0, y: 900 }, data: { label: "   " } },
+    {
+      id: "n-section",
+      type: "section",
+      position: { x: -520, y: 230 },
+      width: 900,
+      height: 160,
+      data: { style: {} },
+    },
   ],
-  edges: [],
+  edges: [
+    { id: "e-cli-vite", source: "n-cli", target: "n-vite" },
+    { id: "e-components-jsx", source: "n-components", target: "n-jsx" },
+  ],
 };
 
 const routeFetch = (url) => {
@@ -207,6 +218,17 @@ describe("RoadmapService", () => {
     expect(roadmap.steps[1].legend).toBe("Personal Recommendation");
     expect(roadmap.steps[0].legend).toBeNull();
     expect(roadmap.steps[0].order).toBe(1);
+
+    // A direct edge links Vite to CLI Tools. The section box holds only
+    // Components, so it links Props vs State to Components. useState has no
+    // clear link and must not join the last topic.
+    const parentOf = (label) =>
+      roadmap.steps.find((step) => step.label === label).parentId;
+    expect(parentOf("Vite")).toBe("n-cli");
+    expect(parentOf("JSX")).toBe("n-components");
+    expect(parentOf("Props vs State")).toBe("n-components");
+    expect(parentOf("useState")).toBeNull();
+    expect(parentOf("Components")).toBeNull();
     expect(roadmap.topics).toEqual(["CLI Tools", "Components"]);
     expect(roadmap).toMatchObject({
       source: "roadmap.sh",
